@@ -17,7 +17,7 @@ import {
 } from '@/lib/domain/types';
 import type { DocsState, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
-import type { MetricDay, MetricName, MetricSource } from '@/lib/domain/metrics';
+import type { MetricDay, MetricName, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
 /** The one thing the store needs from a Postgres driver. */
 export interface Sql {
@@ -311,7 +311,10 @@ export class PgStore implements Store {
     };
   }
 
-  async upsertMetricDays(rows: MetricDay[]): Promise<void> {
+  async upsertMetricDays(input: MetricDay[]): Promise<void> {
+    // One row per day in a batch, the later winning: Postgres refuses to update a row twice in one
+    // statement, and two keys can see the same RevenueCat project.
+    const rows = [...new Map(input.map((r) => [`${r.app}\t${r.source}\t${r.metric}\t${r.day}`, r])).values()];
     // A batch is a few thousand rows at most (180 days of a dozen metrics); sent as one JSON
     // parameter in slices so no statement grows without bound.
     for (let i = 0; i < rows.length; i += 2000) {
@@ -342,25 +345,21 @@ export class PgStore implements Store {
     }));
   }
 
-  async metricCoverage(source: MetricSource): Promise<{ earliest: string | null; latest: string | null }> {
-    const [r] = await this.sql.query(
-      `select to_char(min(day), 'YYYY-MM-DD') as earliest, to_char(max(day), 'YYYY-MM-DD') as latest
-         from metric_days where source = $1`,
+  async loadMetricReads(source: string): Promise<MetricRead[]> {
+    const rows = await this.sql.query(
+      `select to_char(day, 'YYYY-MM-DD') as day, complete, read_at from metric_reads where source = $1 order by day`,
       [source],
     );
-    return { earliest: str(r?.earliest), latest: str(r?.latest) };
+    return rows.map((r) => ({ day: String(r.day), complete: Boolean(r.complete), readAt: must(r.read_at) }));
   }
 
-  async getMetricBackfill(source: MetricSource): Promise<string | null> {
-    const [r] = await this.sql.query("select to_char(backfilled_from, 'YYYY-MM-DD') as d from metric_backfill where source = $1", [source]);
-    return str(r?.d);
-  }
-
-  async setMetricBackfill(source: MetricSource, from: string): Promise<void> {
+  async markMetricReads(source: string, days: string[], complete: boolean, at: Date): Promise<void> {
+    if (days.length === 0) return;
     await this.sql.query(
-      `insert into metric_backfill (source, backfilled_from) values ($1, $2::date)
-       on conflict (source) do update set backfilled_from = excluded.backfilled_from`,
-      [source, from],
+      `insert into metric_reads (source, day, complete, read_at)
+       select $1, d::date, $3, $4::timestamptz from jsonb_array_elements_text($2::text::jsonb) as d
+       on conflict (source, day) do update set complete = excluded.complete, read_at = excluded.read_at`,
+      [source, JSON.stringify([...new Set(days)]), complete, ts(at)],
     );
   }
 

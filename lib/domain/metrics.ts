@@ -35,6 +35,13 @@ export interface MetricDay {
   unit: string;
 }
 
+/** A day a source has read: complete, or pending because the source has not published it yet. */
+export interface MetricRead {
+  day: string;
+  complete: boolean;
+  readAt: Date;
+}
+
 export interface Money {
   amount: number;
   currency: string;

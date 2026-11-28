@@ -1,4 +1,4 @@
-import type { MetricDay, MetricSource } from '@/lib/domain/metrics';
+import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
 import type { DesiredItem } from '@/lib/domain/attention';
 import type { ItemChanges, ItemPatch, StoredItem } from '@/lib/domain/items';
 import type { ProjectDoc } from '@/lib/domain/docs';
@@ -115,11 +115,9 @@ export interface Store {
   upsertMetricDays(rows: MetricDay[]): Promise<void>;
   /** Every stored day from `from` (YYYY-MM-DD) on. */
   loadMetricDays(from: string): Promise<MetricDay[]>;
-  /** The first and last day a source has data for. */
-  metricCoverage(source: MetricSource): Promise<{ earliest: string | null; latest: string | null }>;
-  /** The earliest day a source has been read back to (YYYY-MM-DD), or null before its first collection. */
-  getMetricBackfill(source: MetricSource): Promise<string | null>;
-  setMetricBackfill(source: MetricSource, from: string): Promise<void>;
+  /** The days a source has read (`revenuecat:<key>` per RevenueCat key), oldest first. */
+  loadMetricReads(source: string): Promise<MetricRead[]>;
+  markMetricReads(source: string, days: string[], complete: boolean, at: Date): Promise<void>;
   recordEvent(source: SourceName, deliveryId: string, payload: unknown, now: Date): Promise<'new' | 'duplicate'>;
   /** Forgets a delivery whose apply failed, so the sender's retry is applied, not dropped as a duplicate. */
   forgetEvent(source: SourceName, deliveryId: string): Promise<void>;

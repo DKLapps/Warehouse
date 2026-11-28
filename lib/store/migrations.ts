@@ -220,12 +220,17 @@ create table metric_days (
 );
 create index metric_days_day on metric_days (day);
 alter table metric_days enable row level security;
--- How far back each source has been read: the first collection goes back 180 days over several ticks.
-create table metric_backfill (
-  source text primary key,
-  backfilled_from date not null
+-- Which days each source (each RevenueCat key) has read: complete, or pending (Apple has not published
+-- the day yet). The collector reads what is missing, so a first run, a gap after an outage and a new key
+-- all fill in the same way.
+create table metric_reads (
+  source text not null,
+  day date not null,
+  complete boolean not null,
+  read_at timestamptz not null,
+  primary key (source, day)
 );
-alter table metric_backfill enable row level security;
+alter table metric_reads enable row level security;
 alter table settings add column metrics_trial_cost_limit numeric not null default 15;
 alter table settings add column metrics_in_digest boolean not null default true;
 alter table settings add column revenuecat_projects text not null default '{}'

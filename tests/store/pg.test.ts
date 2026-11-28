@@ -331,10 +331,9 @@ describe('metric days', () => {
     expect((await store.loadMetricDays('2026-11-01')).map((r) => r.day)).toEqual(['2026-11-20']);
   });
 
-  it('knows the first and last day each source has', async () => {
-    await store.upsertMetricDays([day({ day: '2026-10-01' }), day({ day: '2026-11-24' }), day({ source: 'revenuecat', app: 'rc:x', metric: 'trials_new', day: '2026-11-02' })]);
-    expect(await store.metricCoverage('appstore_sales')).toEqual({ earliest: '2026-10-01', latest: '2026-11-24' });
-    expect(await store.metricCoverage('apple_ads')).toEqual({ earliest: null, latest: null });
+  it('the same day twice in one batch is one row, the later value winning', async () => {
+    await store.upsertMetricDays([day({ value: 1 }), day({ value: 2 })]);
+    expect(await store.loadMetricDays('2026-11-01')).toEqual([day({ value: 2 })]);
   });
 
   it('an empty batch is fine', async () => {
@@ -358,12 +357,22 @@ describe('metric settings', () => {
   });
 });
 
-describe('metric backfill', () => {
-  it('is unknown before the first collection, then remembers the earliest day read', async () => {
-    expect(await store.getMetricBackfill('appstore_sales')).toBeNull();
-    await store.setMetricBackfill('appstore_sales', '2026-11-10');
-    await store.setMetricBackfill('appstore_sales', '2026-10-27');
-    expect(await store.getMetricBackfill('appstore_sales')).toBe('2026-10-27');
-    expect(await store.getMetricBackfill('apple_ads')).toBeNull();
+describe('metric reads', () => {
+  it('remember which days of a source were read, complete or still pending, and when', async () => {
+    expect(await store.loadMetricReads('appstore_sales')).toEqual([]);
+    await store.markMetricReads('appstore_sales', ['2026-11-23', '2026-11-22'], true, NOW);
+    await store.markMetricReads('appstore_sales', ['2026-11-24'], false, NOW);
+    await store.markMetricReads('appstore_sales', ['2026-11-22'], true, minutesAgo(-60));
+    expect(await store.loadMetricReads('appstore_sales')).toEqual([
+      { day: '2026-11-22', complete: true, readAt: minutesAgo(-60) },
+      { day: '2026-11-23', complete: true, readAt: NOW },
+      { day: '2026-11-24', complete: false, readAt: NOW },
+    ]);
+    expect(await store.loadMetricReads('revenuecat:abc')).toEqual([]);
+  });
+
+  it('an empty list is fine', async () => {
+    await store.markMetricReads('apple_ads', [], true, NOW);
+    expect(await store.loadMetricReads('apple_ads')).toEqual([]);
   });
 });
