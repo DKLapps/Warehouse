@@ -235,6 +235,25 @@ describe('recompute', () => {
     expect(notifier.sent).toHaveLength(0);
   });
 
+  it('two recomputes at once send the morning digest once, even when it carries only numbers', async () => {
+    await store.patchSettings({ lastDigestAt: minutesAgo(30 * 60), revenuecatProjects: { p1: { name: 'Без проекта', projectId: null } } });
+    await store.upsertMetricDays([{ app: 'rc:p1', source: 'revenuecat', metric: 'trials_new', day: '2026-11-24', value: 2, unit: 'count' }]);
+    await Promise.all([go(), go()]);
+    expect(notifier.sent).toHaveLength(1);
+  });
+
+  it('a digest Telegram refuses is sent again on the next run', async () => {
+    const before = minutesAgo(30 * 60);
+    await store.patchSettings({ lastDigestAt: before, revenuecatProjects: { p1: { name: 'Без проекта', projectId: null } } });
+    await store.upsertMetricDays([{ app: 'rc:p1', source: 'revenuecat', metric: 'trials_new', day: '2026-11-24', value: 2, unit: 'count' }]);
+    notifier.failing = true;
+    await go();
+    expect((await store.getSettings()).lastDigestAt).toEqual(before);
+    notifier.failing = false;
+    await go();
+    expect(notifier.sent).toHaveLength(1);
+  });
+
   it('a trial dearer than the limit over the week is a note, and goes when it is cheaper again', async () => {
     await store.ensureRepo('dkicekeeper/Tenra', 'main', 'Tenra');
     const tenra = { id: (await store.getRepo('dkicekeeper/Tenra'))!.projectId };

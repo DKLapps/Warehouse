@@ -69,6 +69,11 @@ export interface Store {
     textByItem: Record<string, string>,
   ): Promise<void>;
   patchSettings(patch: Partial<Settings>): Promise<void>;
+  /**
+   * Takes this morning's digest: records it as sent at `now` only if the last digest is still `prev`.
+   * False when another worker took it first.
+   */
+  claimDigest(prev: Date | null, now: Date): Promise<boolean>;
 
   upsertSession(session: SessionPatch): Promise<void>;
   /**

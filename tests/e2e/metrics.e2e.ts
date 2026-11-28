@@ -20,7 +20,7 @@ for (let n = 11; n <= 24; n++) {
   add('6761530361', 'ad_installs', 6 + (n % 3));
   add('6761530361', 'ad_spend', 8.5);
   add('rc:p1', 'trials_new', n % 3 === 0 ? 1 : 0);
-  add('6817603558', 'installs', 2 + (n % 2));
+  if (n < 24) add('6817603558', 'installs', 2 + (n % 2));
 }
 const owner = appOwner(
   [
@@ -38,10 +38,10 @@ const METRICS = {
   sources: [
     { source: 'revenuecat', configured: true, lastOkAt: '2026-11-25T06:10:00Z', lastErrorAt: null, note: null, dataUntil: '2026-11-24' },
     { source: 'appstore_sales', configured: true, lastOkAt: '2026-11-25T06:11:00Z', lastErrorAt: null, note: null, dataUntil: '2026-11-24' },
-    { source: 'apple_ads', configured: false, lastOkAt: null, lastErrorAt: null, note: null, dataUntil: null },
+    { source: 'apple_ads', configured: true, lastOkAt: null, lastErrorAt: '2026-11-25T06:12:00Z', note: 'Apple Ads token: HTTP 401', dataUntil: null },
   ],
 };
-const NOTHING = { ...METRICS, products: [], sources: METRICS.sources.map((s) => ({ ...s, configured: false, lastOkAt: null })) };
+const NOTHING = { ...METRICS, products: [], sources: METRICS.sources.map((s) => ({ ...s, configured: false, lastOkAt: null, lastErrorAt: null, note: null })) };
 
 let browser: Browser;
 let context: BrowserContext | undefined;
@@ -87,7 +87,8 @@ describe('metrics', () => {
     expect(await page.getByTestId('metrics-product').count()).toBe(2);
     expect(await page.getByTestId('metrics-product').first().textContent()).toContain('Tenra');
     expect(await page.getByTestId('metrics-chart').count()).toBe(2);
-    expect(await page.getByTestId('metrics-sources').textContent()).toContain('Apple Ads: не настроен');
+    expect(await page.getByTestId('metrics-behind').textContent()).toContain('Продажи App Store: данные до 23 нояб.');
+    expect(await page.getByTestId('metrics-sources').textContent()).toContain('Apple Ads token: HTTP 401');
     expect(await noSidewaysScroll(page)).toBe(true);
     // Six sections fit the phone's tab bar on one row.
     if (width === 390) {

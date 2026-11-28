@@ -81,6 +81,8 @@ export type RevenueCatProjects = Record<string, { name: string; projectId: strin
 export type Owner = (app: string) => { projectId: string | null; name: string };
 
 const NO_PROJECT = 'Без проекта';
+/** How far behind a source may be and still be compared over its own last days. */
+const MAX_LAG_DAYS = 2;
 
 /**
  * Who owns an app, from what the service already knows: the store link in each repository's
@@ -171,7 +173,19 @@ export function summarize(rows: MetricDay[], owner: Owner, days: 7 | 28 | 90, to
   for (const g of groups.values()) {
     const sources = METRIC_SOURCES.filter((s) => g.rows.some((r) => r.source === s));
     const has = (s: MetricSource) => sources.includes(s);
-    const within = (from: string, to: string) => g.rows.filter((r) => r.day >= from && r.day <= to);
+    // A source a day or two behind (Apple publishes sales the next morning in California) is
+    // compared over equal periods ending at its last day; longer silence counts as nothing.
+    const lag = new Map<MetricSource, number>();
+    for (const s of sources) {
+      const last = g.rows.filter((r) => r.source === s && r.day <= end).map((r) => r.day).sort().at(-1);
+      const behind = last ? Math.round((Date.parse(end) - Date.parse(last)) / DAY) : 0;
+      lag.set(s, behind >= 1 && behind <= MAX_LAG_DAYS ? behind : 0);
+    }
+    const within = (from: string, to: string) =>
+      g.rows.filter((r) => {
+        const shift = lag.get(r.source) ?? 0;
+        return r.day >= addDays(from, -shift) && r.day <= addDays(to, -shift);
+      });
     const cur = within(start, end);
     const prev = within(prevStart, prevEnd);
 

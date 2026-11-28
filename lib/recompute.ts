@@ -72,12 +72,20 @@ export async function recompute(
       }
       continue;
     }
-    if (!(await store.claimNotify(action.itemIds, now))) continue;
+    // A digest is taken as a whole first: two workers in the same minute must not both send it,
+    // and one that carries only numbers has no items to claim.
+    if (action.digest && !(await store.claimDigest(settings.lastDigestAt, now))) continue;
+    if (!(await store.claimNotify(action.itemIds, now))) {
+      if (action.digest) await store.patchSettings({ lastDigestAt: settings.lastDigestAt });
+      continue;
+    }
     const delivered = await deliver(action.itemIds, action.text, action.digest);
     if (delivered) {
       if (action.digest) digestDelivered = true;
       continue;
     }
+    // Not sent: the morning digest is still due, the next run tries again.
+    if (action.digest) await store.patchSettings({ lastDigestAt: settings.lastDigestAt }).catch(() => {});
     // A digest that Telegram refuses must not take the requests down with it.
     for (const single of action.fallback ?? []) {
       if (await store.claimNotify([single.itemId], now)) await deliver([single.itemId], single.text, false);

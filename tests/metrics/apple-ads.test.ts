@@ -36,6 +36,13 @@ describe('parseCampaignReport', () => {
   });
 });
 
+describe('parseCampaignReport: whose app', () => {
+  it('takes the app from the report row when it carries one (a deleted campaign is not in the campaign list)', () => {
+    const body = { result: { rows: [{ metadata: { id: 999, adamId: 6761530361 }, granularMetrics: [{ date: '2026-11-20', taps: 3 }] }] } };
+    expect(parseCampaignReport(body, new Map()).find((r) => r.metric === 'ad_taps')).toMatchObject({ app: '6761530361', value: 3 });
+  });
+});
+
 describe('fetchAdsDays', () => {
   function fakeApple(calls: { url: string; init?: RequestInit }[], over: Partial<Record<string, Response>> = {}) {
     return (async (url: string, init?: RequestInit) => {
@@ -73,6 +80,13 @@ describe('fetchAdsDays', () => {
       ['2026-05-29', '2026-08-26'],
       ['2026-08-27', '2026-11-24'],
     ]);
+  });
+
+  it('a report whose rows match no app is a failure, not an empty success', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const orphan = { result: { rows: [{ metadata: { id: 555 }, granularMetrics: [{ date: '2026-11-20', taps: 1 }] }] } };
+    const fetchFn = fakeApple(calls, { report: Response.json(orphan) });
+    await expect(fetchAdsDays(CFG, '2026-11-18', '2026-11-24', fetchFn)).rejects.toThrow(/no app/);
   });
 
   it('a refusal throws with the status, never the body', async () => {

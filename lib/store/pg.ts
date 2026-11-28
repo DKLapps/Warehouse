@@ -480,6 +480,15 @@ export class PgStore implements Store {
     }
   }
 
+  async claimDigest(prev: Date | null, now: Date): Promise<boolean> {
+    const rows = await this.sql.query(
+      `update settings set last_digest_at = $2::timestamptz
+        where id = 1 and last_digest_at is not distinct from $1::timestamptz returning id`,
+      [ts(prev), ts(now)],
+    );
+    return rows.length > 0;
+  }
+
   async patchSettings(patch: Partial<Settings>): Promise<void> {
     const cols = settingsColumns(patch);
     if (Object.keys(cols).length === 0) return;

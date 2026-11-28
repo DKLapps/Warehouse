@@ -145,6 +145,11 @@ function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) 
   if (p.costPerTrial) prices.push(`Пробный ${formatMoney(p.costPerTrial)}${limit !== null ? ` (порог ${formatMoney({ amount: limit, currency: p.costPerTrial.currency })})` : ''}`);
   if (p.installToTrial !== null) prices.push(`Установка → пробный ${percent(p.installToTrial)}`);
   const dear = p.costPerTrial !== null && limit !== null && p.costPerTrial.amount > limit;
+  // A source behind the period's last day: its numbers cover the same number of days, ending earlier.
+  const end = p.daily.at(-1)?.day;
+  const behind = (Object.entries(p.dataUntil) as [MetricSource, string][])
+    .filter(([, until]) => end && until < end)
+    .map(([s, until]) => `${SOURCE_NAME[s]}: данные до ${day(until)}`);
 
   return (
     <Card size="sm" data-testid="metrics-product">
@@ -152,9 +157,10 @@ function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) 
         <CardTitle>
           <h2 className="text-base font-medium">{p.name}</h2>
         </CardTitle>
-        {missing.length > 0 && (
-          <span className="text-xs text-muted-foreground">не подключены: {missing.map((s) => SOURCE_NAME[s]).join(', ')}</span>
-        )}
+        <span className="flex flex-col items-end text-xs text-muted-foreground">
+          {behind.length > 0 && <span data-testid="metrics-behind">{behind.join(' · ')}</span>}
+          {missing.length > 0 && <span>не подключены: {missing.map((s) => SOURCE_NAME[s]).join(', ')}</span>}
+        </span>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -196,7 +202,10 @@ function Sources({ sources }: { sources: SourceState[] }) {
           {!s.configured ? (
             'не настроен'
           ) : s.lastErrorAt && (!s.lastOkAt || s.lastErrorAt > s.lastOkAt) ? (
-            <span className="text-destructive">ошибка {when(s.lastErrorAt)}</span>
+            <span className="text-destructive">
+              ошибка {when(s.lastErrorAt)}
+              {s.note ? `: ${s.note}` : ''}
+            </span>
           ) : s.lastOkAt ? (
             `собрано ${when(s.lastOkAt)}${s.dataUntil ? `, данные до ${day(s.dataUntil)}` : ''}`
           ) : (

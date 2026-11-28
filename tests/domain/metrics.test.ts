@@ -137,6 +137,18 @@ describe('summarize', () => {
     expect(tenra.dataUntil).toMatchObject({ appstore_sales: '2026-11-24', revenuecat: '2026-11-24' });
   });
 
+  it('a source a day or two late compares equal periods that end at its last day, not a short week', () => {
+    const late = [...each(TENRA_APP, 'installs', 1, 23, 10)];
+    const p = summarize(late, owner, 7, NOW)[0]!;
+    expect(p.installs).toEqual({ value: 70, previous: 70, change: 0 });
+    expect(p.dataUntil.appstore_sales).toBe('2026-11-23');
+  });
+
+  it('a source silent for longer is not stretched: those days count as nothing', () => {
+    const silent = [...each(TENRA_APP, 'installs', 1, 20, 10)];
+    expect(summarize(silent, owner, 7, NOW)[0]!.installs.value).toBe(30);
+  });
+
   it('the daily series covers every day of the period', () => {
     expect(tenra.daily).toHaveLength(7);
     expect(tenra.daily[2]).toEqual({ day: '2026-11-20', installs: 11, trials: 2, adSpend: 9 });
