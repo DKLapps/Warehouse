@@ -1,9 +1,17 @@
+import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
 import type { DesiredItem } from '@/lib/domain/attention';
 import type { ItemChanges, ItemPatch, StoredItem } from '@/lib/domain/items';
 import type { ProjectDoc } from '@/lib/domain/docs';
 import type { Job, Project, PullRequest, Repo, Run, Session, Settings, Snapshot } from '@/lib/domain/types';
 
-export type SourceName = 'github_webhook' | 'github_resync' | 'session_hook' | 'reconcile' | 'heartbeat' | 'docs_sync';
+export type SourceName =
+  | 'github_webhook'
+  | 'github_resync'
+  | 'session_hook'
+  | 'reconcile'
+  | 'heartbeat'
+  | 'docs_sync'
+  | MetricSource;
 
 export type PrPatch = Partial<Pick<PullRequest, 'checks' | 'headSha' | 'mergeable' | 'sessionId'>>;
 
@@ -61,6 +69,11 @@ export interface Store {
     textByItem: Record<string, string>,
   ): Promise<void>;
   patchSettings(patch: Partial<Settings>): Promise<void>;
+  /**
+   * Takes this morning's digest: records it as sent at `now` only if the last digest is still `prev`.
+   * False when another worker took it first.
+   */
+  claimDigest(prev: Date | null, now: Date): Promise<boolean>;
 
   upsertSession(session: SessionPatch): Promise<void>;
   /**
@@ -103,6 +116,13 @@ export interface Store {
   listDocsState(): Promise<DocsState[]>;
 
   touchSource(source: SourceName, at: Date, ok: boolean, note?: string | null): Promise<void>;
+  /** Writes days of metrics; a day already stored for the same app, source and metric is replaced. */
+  upsertMetricDays(rows: MetricDay[]): Promise<void>;
+  /** Every stored day from `from` (YYYY-MM-DD) on. */
+  loadMetricDays(from: string): Promise<MetricDay[]>;
+  /** The days a source has read (`revenuecat:<key>` per RevenueCat key), oldest first. */
+  loadMetricReads(source: string): Promise<MetricRead[]>;
+  markMetricReads(source: string, days: string[], complete: boolean, at: Date): Promise<void>;
   recordEvent(source: SourceName, deliveryId: string, payload: unknown, now: Date): Promise<'new' | 'duplicate'>;
   /** Forgets a delivery whose apply failed, so the sender's retry is applied, not dropped as a duplicate. */
   forgetEvent(source: SourceName, deliveryId: string): Promise<void>;
