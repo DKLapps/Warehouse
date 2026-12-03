@@ -25,6 +25,7 @@ interface SettingsView {
   looseSessions: { id: string; title: string | null }[];
   sources: { source: string; lastOkAt: string | null; lastErrorAt: string | null; note: string | null }[];
   metrics: { trialCostLimit: number; inDigest: boolean; revenuecatProjects: { id: string; name: string; projectId: string | null }[] };
+  manager: { mode: 'off' | 'propose' | 'auto'; dailyLimit: number; concurrentLimit: number };
 }
 
 const SOURCES: Record<string, string> = {
@@ -86,6 +87,7 @@ export function Settings() {
           <Rules view={view} send={send} />
           <Telegram view={view} send={send} />
           <ProjectsBlock view={view} send={send} />
+          <ManagerSettings view={view} send={send} />
           <MetricsBlock view={view} send={send} />
           <Sources view={view} />
           <form action="/auth/signout" method="post">
@@ -159,6 +161,43 @@ function Rules({ view, send }: { view: SettingsView; send: Send }) {
             </span>
           </span>
           <Input className="w-24" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="авто" />
+        </label>
+        <Button type="submit" className="self-start">Сохранить</Button>
+      </form>
+    </Block>
+  );
+}
+
+function ManagerSettings({ view, send }: { view: SettingsView; send: Send }) {
+  const m = view.manager;
+  const [mode, setMode] = useState(m.mode);
+  const [daily, setDaily] = useState(String(m.dailyLimit));
+  const [concurrent, setConcurrent] = useState(String(m.concurrentLimit));
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    void send({ action: 'update', settings: { managerMode: mode, managerDailyLimit: Number(daily), managerConcurrentLimit: Number(concurrent) } });
+  };
+  return (
+    <Block title="Менеджер">
+      <form onSubmit={save} className="space-y-3">
+        <label className="flex flex-wrap items-center gap-2">
+          <span className="min-w-56 flex-1">
+            Режим
+            <span className="block text-xs text-muted-foreground">«Предлагает» запускает только то, что вы одобрили на странице «Задачи и планы».</span>
+          </span>
+          <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+            <NativeSelectOption value="propose">Предлагает</NativeSelectOption>
+            <NativeSelectOption value="auto">Запускает сам</NativeSelectOption>
+            <NativeSelectOption value="off">Выключен</NativeSelectOption>
+          </NativeSelect>
+        </label>
+        <label className="flex flex-wrap items-center gap-2">
+          <span className="min-w-56 flex-1">Запусков в сутки, не больше</span>
+          <Input className="w-24" inputMode="numeric" value={daily} onChange={(e) => setDaily(e.target.value)} />
+        </label>
+        <label className="flex flex-wrap items-center gap-2">
+          <span className="min-w-56 flex-1">Сессий менеджера одновременно, не больше</span>
+          <Input className="w-24" inputMode="numeric" value={concurrent} onChange={(e) => setConcurrent(e.target.value)} />
         </label>
         <Button type="submit" className="self-start">Сохранить</Button>
       </form>

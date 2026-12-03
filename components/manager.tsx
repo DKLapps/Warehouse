@@ -1,0 +1,128 @@
+'use client';
+
+import { useState } from 'react';
+import type { TaskRow } from '@/lib/domain/backlog';
+import { duration } from './format';
+import { Chip, EmptyRow, Section, SmallButton, link } from './page';
+
+/** The manager as /api/backlog gives it (dates as strings). */
+export interface ManagerData {
+  mode: 'off' | 'propose' | 'auto';
+  limits: { daily: number; concurrent: number };
+  running: { id: string; repo: string; taskId: string; title: string; status: string; startedAt: string | null; claimedAt: string | null; sessionId: string | null }[];
+  proposals: { task: TaskRow; approved: boolean; launchId: string | null }[];
+  skipped: { task: TaskRow; reason: string }[];
+  startedToday: number;
+}
+
+const MODE: Record<ManagerData['mode'], string> = { off: 'выключен', propose: 'предлагает', auto: 'запускает сам' };
+
+async function act(body: unknown): Promise<string | null> {
+  try {
+    const res = await fetch('/api/manager/action', { method: 'POST', body: JSON.stringify(body) });
+    if (res.ok) return null;
+    return res.status === 409 ? 'Задачу уже взяли.' : `Не получилось (${res.status}).`;
+  } catch {
+    return 'Нет связи с сервером.';
+  }
+}
+
+export function ManagerBlock({ manager: m, onChanged }: { manager: ManagerData; onChanged: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
+  const ago = (iso: string | null) => (iso ? `${duration(Math.max(0, Math.round((now - Date.parse(iso)) / 60_000)))} назад` : '');
+
+  const run = async (key: string, body: unknown) => {
+    setBusy(key);
+    setError(await act(body));
+    setBusy(null);
+    onChanged();
+  };
+
+  return (
+    <Section
+      title="Менеджер"
+      aside={
+        <span data-testid="manager-mode">
+          {MODE[m.mode]} · сегодня {m.startedToday} из {m.limits.daily}
+        </span>
+      }
+    >
+      <div className="flex flex-col divide-y divide-border text-sm" data-testid="manager">
+        {error && <p className="px-3 py-2 text-destructive">{error}</p>}
+        {m.mode === 'off' && <EmptyRow>Менеджер выключен: включите его в настройках.</EmptyRow>}
+
+        {m.running.map((l) => (
+          <div key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5" data-testid="manager-running">
+            <Chip tone="good">{l.status === 'started' ? 'идёт' : 'запускается'}</Chip>
+            <span className="min-w-0 flex-1">
+              {l.title}
+              <span className="block text-xs text-muted-foreground">
+                {l.repo.split('/')[1]} · {ago(l.startedAt ?? l.claimedAt)}
+                {l.sessionId?.startsWith('session_') && (
+                  <>
+                    {' · '}
+                    <a href={`https://claude.ai/code/${l.sessionId}`} target="_blank" rel="noreferrer" className={link}>
+                      сессия
+                    </a>
+                  </>
+                )}
+              </span>
+            </span>
+            <SmallButton disabled={busy !== null} onClick={() => run(l.id, { action: 'release', id: l.id })}>
+              Отпустить
+            </SmallButton>
+          </div>
+        ))}
+
+        {m.mode !== 'off' &&
+          m.proposals.map(({ task: t, approved }) => {
+            const key = `${t.repo}:${t.id}`;
+            return (
+              <div key={key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5" data-testid="manager-proposal">
+                <span className="min-w-0 flex-1">
+                  <a href={t.url} target="_blank" rel="noreferrer" className={link}>
+                    {t.title}
+                  </a>
+                  <span className="block text-xs text-muted-foreground">
+                    {t.project} · приоритет {t.priority ?? '—'} · {t.size}
+                    {approved && ' · запустится в ближайший проход'}
+                  </span>
+                </span>
+                {approved ? (
+                  <Chip tone="plain">одобрено</Chip>
+                ) : (
+                  <span className="flex gap-1.5">
+                    {m.mode === 'propose' && (
+                      <SmallButton disabled={busy !== null} onClick={() => run(key, { action: 'approve', repo: t.repo, taskId: t.id })}>
+                        Запустить
+                      </SmallButton>
+                    )}
+                    <SmallButton disabled={busy !== null} onClick={() => run(key, { action: 'dismiss', repo: t.repo, taskId: t.id })}>
+                      Не сейчас
+                    </SmallButton>
+                  </span>
+                )}
+              </div>
+            );
+          })}
+
+        {m.mode !== 'off' && m.running.length === 0 && m.proposals.length === 0 && <EmptyRow>Готовых задач нет.</EmptyRow>}
+
+        {m.skipped.length > 0 && (
+          <details className="px-3 py-2.5 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">Не подошли: {m.skipped.length}</summary>
+            <ul className="mt-2 space-y-1">
+              {m.skipped.map((s) => (
+                <li key={`${s.task.repo}:${s.task.id}`}>
+                  {s.task.project} — {s.task.title}: <span className="text-muted-foreground">{s.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+    </Section>
+  );
+}

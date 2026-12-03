@@ -29,7 +29,18 @@ const DOCS: ProjectDoc[] = [
   doc('dkicekeeper/Tenra', 'task', '2026-11-26-assistant-performance', 'Assistant performance', 'in-progress', { priority: 2, branch: 'claude/assistant-performance-with-a-long-branch-name-x7', pr: 170 }, 'Full-resolution photo decode on the main thread.'),
 ];
 const VIEW = buildBacklogView(projects, repos, DOCS, new Date());
-const BACKLOG = { ...VIEW, syncedAt: new Date(Date.now() - 3 * 60_000).toISOString() };
+const cloudkit = VIEW.projects[0]!.tasks.find((t) => t.id === '2026-11-26-cloudkit-production')!;
+const MANAGER = {
+  mode: 'propose',
+  limits: { daily: 2, concurrent: 2 },
+  running: [
+    { id: 'l1', repo: 'dkicekeeper/Tenra', taskId: '2026-11-25-x', title: 'Перенести планы в docs/plans', status: 'started', startedAt: new Date(Date.now() - 50 * 60_000).toISOString(), claimedAt: null, sessionId: 'session_01Abc' },
+  ],
+  proposals: [{ task: cloudkit, approved: false, launchId: null }],
+  skipped: [{ task: { ...cloudkit, id: '2026-11-26-other', title: 'Другая' }, reason: 'ждёт очередь macOS' }],
+  startedToday: 1,
+};
+const BACKLOG = { ...VIEW, syncedAt: new Date(Date.now() - 3 * 60_000).toISOString(), manager: MANAGER };
 
 let browser: Browser;
 let context: BrowserContext | undefined;
@@ -152,5 +163,32 @@ describe('the overview and projects with backlog data', () => {
     expect(await docs.getByRole('link').getAttribute('href')).toBe('/backlog?project=p-platina');
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/projects-desktop.png`, fullPage: true });
+  });
+});
+
+describe('the manager', () => {
+  it('shows what runs and what it proposes; «Запустить» asks to approve that task', async () => {
+    const page = await signedIn({ width: 390, height: 844, scale: SHOTS ? 2 : 1 });
+    const posts: unknown[] = [];
+    await page.route('**/api/manager/action', (route) => {
+      posts.push(JSON.parse(route.request().postData() ?? 'null'));
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto(`${BASE}/backlog`);
+    await page.getByTestId('manager').waitFor();
+    expect(await page.getByTestId('manager-mode').textContent()).toContain('предлагает');
+    expect(await page.getByTestId('manager-running').textContent()).toContain('Перенести планы в docs/plans');
+    expect(await page.getByTestId('manager-proposal').textContent()).toContain('Выкатить схему CloudKit');
+    expect(await noSidewaysScroll(page)).toBe(true);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/backlog-manager.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Запустить' }).click();
+    await expect.poll(() => posts).toEqual([{ action: 'approve', repo: 'dkicekeeper/Platina', taskId: '2026-11-26-cloudkit-production' }]);
+  });
+
+  it('is not shown on a single project', async () => {
+    const page = await signedIn({ width: 1280, height: 900 });
+    await page.goto(`${BASE}/backlog?project=p-tenra`);
+    await page.getByRole('heading', { name: 'Задачи' }).waitFor();
+    expect(await page.getByTestId('manager').count()).toBe(0);
   });
 });

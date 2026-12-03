@@ -241,6 +241,7 @@ describe('settings', () => {
       looseSessions: [{ id: 'session_loose', title: 'Otbasy' }],
       sources: [{ source: 'reconcile', lastOkAt: minutesAgo(30).toISOString(), lastErrorAt: null, note: null }],
       metrics: { trialCostLimit: 15, inDigest: true, revenuecatProjects: [] },
+      manager: { mode: 'propose', dailyLimit: 2, concurrentLimit: 2 },
     });
   });
 
@@ -275,6 +276,15 @@ describe('settings', () => {
     expect(await store.getSettings()).toMatchObject({ metricsTrialCostLimit: 12.5, metricsInDigest: false });
     expect((await handleSettingsPost(post({ action: 'update', settings: { metricsTrialCostLimit: 0 } }), deps())).status).toBe(400);
     expect((await handleSettingsPost(post({ action: 'update', settings: { metricsTrialCostLimit: 100_001 } }), deps())).status).toBe(400);
+  });
+
+  it('manager: mode and limits within bounds', async () => {
+    const up = (settings: unknown) => handleSettingsPost(post({ action: 'update', settings }), deps());
+    expect((await up({ managerMode: 'auto', managerDailyLimit: 0, managerConcurrentLimit: 5 })).status).toBe(204);
+    expect(await store.getSettings()).toMatchObject({ managerMode: 'auto', managerDailyLimit: 0, managerConcurrentLimit: 5 });
+    expect((await up({ managerMode: 'yolo' })).status).toBe(400);
+    expect((await up({ managerDailyLimit: 11 })).status).toBe(400);
+    expect((await up({ managerConcurrentLimit: 0 })).status).toBe(400);
   });
 
   it('a RevenueCat project is tied to a Warehouse project, or back to the one of its name', async () => {

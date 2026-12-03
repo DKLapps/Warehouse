@@ -174,6 +174,7 @@ export async function handleSettingsGet(deps: OwnerDeps): Promise<Response> {
       inDigest: settings.metricsInDigest,
       revenuecatProjects: Object.entries(settings.revenuecatProjects).map(([id, p]) => ({ id, name: p.name, projectId: p.projectId })),
     },
+    manager: { mode: settings.managerMode, dailyLimit: settings.managerDailyLimit, concurrentLimit: settings.managerConcurrentLimit },
   });
 }
 
@@ -191,6 +192,9 @@ const SettingsAction = z.discriminatedUnion('action', [
         macosLimit: z.number().int().min(1).max(50).nullable(),
         metricsTrialCostLimit: z.number().positive().max(100_000),
         metricsInDigest: z.boolean(),
+        managerMode: z.enum(['off', 'propose', 'auto']),
+        managerDailyLimit: z.number().int().min(0).max(10),
+        managerConcurrentLimit: z.number().int().min(1).max(5),
       })
       .partial()
       .strict(),
