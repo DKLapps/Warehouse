@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskRow } from '@/lib/domain/backlog';
 import { managerAlerts } from '@/lib/domain/attention';
+import { managerView } from '@/lib/api/manager';
 import {
   holdsSlot,
   holdsTask,
@@ -95,6 +96,15 @@ describe('planLaunches: which tasks qualify', () => {
     expect(plan.skipped).toEqual([{ task: expect.objectContaining({ id: '2026-11-26-stale-doc-paths' }), reason: 'в работе: PR #7' }]);
   });
 
+  it('a short word does not match any PR that happens to contain it', () => {
+    const plan = planLaunches(
+      input({ tasks: [task({ id: '2026-11-26-ui' })], openPrs: [{ repo: 'dkicekeeper/Dalada', branch: 'claude/build-fix', title: 'Fix UI', number: 3 }] }),
+      AUTO,
+      NOW,
+    );
+    expect(plan.candidates).toHaveLength(1);
+  });
+
   it('a PR in another repository with the same word does not count', () => {
     const plan = planLaunches(input({ openPrs: [{ repo: 'dkicekeeper/Tenra', branch: 'claude/stale-doc-paths', title: '', number: 1 }] }), AUTO, NOW);
     expect(plan.candidates).toHaveLength(1);
@@ -175,6 +185,10 @@ describe('holdsTask and holdsSlot', () => {
     expect(holdsTask(claimed(61), open, NOW)).toBe(false);
   });
 
+  it('a session that waits for the owner (its PR, or a question) frees its slot', () => {
+    expect(holdsSlot(launch(), [{ id: 'session_abc', state: 'needs_owner', archived: false }], open, NOW)).toBe(false);
+  });
+
   it('a slot is free once the session is done or archived, or after three days', () => {
     const live = [{ id: 'session_abc', state: 'working' as const, archived: false }];
     expect(holdsSlot(launch(), live, open, NOW)).toBe(true);
@@ -190,6 +204,13 @@ describe('holdsTask and holdsSlot', () => {
 });
 
 describe('launchPrompt', () => {
+  it('makes the session look for someone else on the task first, and name the task in its PR', () => {
+    const p = launchPrompt(task());
+    expect(p).toMatch(/открыт[а-я]* PR/);
+    expect(p).toContain('2026-11-26-stale-doc-paths');
+    expect(p).toMatch(/заголов/);
+  });
+
   it('names the repository and the task, keeps to the standard, does not merge, ends with a status line', () => {
     const p = launchPrompt(task());
     expect(p).toContain('dkicekeeper/Dalada');
@@ -212,5 +233,31 @@ describe('managerAlerts', () => {
     expect(items[0]!.text).toContain('Устаревшие пути в документах');
     expect(items[0]!.text).toContain('create_session: denied');
     expect(items[1]!.text).toContain('сессия не запустилась за час');
+  });
+});
+
+describe('managerView', () => {
+  const cfg = { mode: 'propose' as const, limits: { daily: 2, concurrent: 2 } };
+
+  it('shows every approved task, even past the first few', () => {
+    const tasks = [
+      task({ id: '2026-11-20-a', projectId: 'p1', repo: 'o/one' }),
+      task({ id: '2026-11-21-b', projectId: 'p1', repo: 'o/one' }),
+      task({ id: '2026-11-22-z', projectId: 'p2', repo: 'o/two', priority: 3 }),
+    ];
+    const approved = launch({ id: 'lz', repo: 'o/two', taskId: '2026-11-22-z', projectId: 'p2', status: 'approved', claimedAt: null, startedAt: null, sessionId: null });
+    const plan = planLaunches(input({ tasks, launches: [approved] }), { mode: 'propose', dailyLimit: 2, concurrentLimit: 2 }, NOW);
+    expect(managerView({ ...cfg, plan }).proposals.map((p) => [p.task.id, p.approved])).toEqual([
+      ['2026-11-20-a', false],
+      ['2026-11-21-b', false],
+      ['2026-11-22-z', true],
+    ]);
+  });
+
+  it('a launch that holds its task but no longer a slot can still be released', () => {
+    const plan = planLaunches(input({ launches: [launch()], sessions: [{ id: 'session_abc', state: 'needs_owner', archived: false }] }), AUTO, NOW);
+    const view = managerView({ ...cfg, plan });
+    expect(view.running).toEqual([]);
+    expect(view.held.map((l) => l.id)).toEqual(['l1']);
   });
 });

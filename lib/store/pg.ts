@@ -512,7 +512,17 @@ export class PgStore implements Store {
     return rows.map(toLaunch);
   }
 
+  /** A claim that never became a session gives way: an hour is far more than a launch takes. */
+  private async expireStaleClaims(now: Date): Promise<void> {
+    await this.sql.query(
+      `update manager_launches set status = 'failed', error = coalesce(error, 'сессия не запустилась за час')
+        where status = 'claimed' and claimed_at < $1::timestamptz - interval '1 hour'`,
+      [ts(now)],
+    );
+  }
+
   async approveLaunch(t: LaunchTask, now: Date): Promise<'ok' | 'taken'> {
+    await this.expireStaleClaims(now);
     const rows = await this.sql.query(
       `insert into manager_launches (repo, task_id, title, project_id, status, created_at, approved_at)
        values ($1, $2, $3, $4, 'approved', $5::timestamptz, $5::timestamptz)
@@ -539,6 +549,7 @@ export class PgStore implements Store {
   }
 
   async claimLaunches(ids: string[], fresh: LaunchTask[], now: Date): Promise<Launch[]> {
+    await this.expireStaleClaims(now);
     const taken: Launch[] = [];
     if (ids.length > 0) {
       const rows = await this.sql.query(
@@ -549,12 +560,6 @@ export class PgStore implements Store {
       taken.push(...rows.map(toLaunch));
     }
     for (const t of fresh) {
-      // A claim that never became a session gives way: an hour is far more than a launch takes.
-      await this.sql.query(
-        `update manager_launches set status = 'failed', error = coalesce(error, 'сессия не запустилась за час')
-          where repo = $1 and task_id = $2 and status = 'claimed' and claimed_at < $3::timestamptz - interval '1 hour'`,
-        [t.repo, t.taskId, ts(now)],
-      );
       const rows = await this.sql.query(
         `insert into manager_launches (repo, task_id, title, project_id, status, created_at, claimed_at)
          values ($1, $2, $3, $4, 'claimed', $5::timestamptz, $5::timestamptz)

@@ -47,6 +47,8 @@ export interface ManagerPlan {
   toClaim: Candidate[];
   skipped: { task: TaskRow; reason: string }[];
   running: Launch[];
+  /** Launches that hold their task but no slot (the session waits for a merge, or stopped): releasable. */
+  held: Launch[];
   startedToday: number;
 }
 
@@ -62,6 +64,8 @@ const DAY = 1440 * MINUTE;
 const CLAIM_TTL = 60 * MINUTE;
 /** A session the manager started counts against the limit at most this long. */
 const SLOT_TTL = 3 * DAY;
+/** A task word shorter than this is not matched against PRs. */
+const MIN_WORD = 6;
 /** «Не сейчас» keeps a task out of the proposals this long. */
 const DISMISS_TTL = 14 * DAY;
 
@@ -82,8 +86,10 @@ export function holdsSlot(l: Launch, sessions: ManagerInput['sessions'], openTas
   if (!holdsTask(l, openTasks, now)) return false;
   const since = (l.startedAt ?? l.claimedAt ?? l.createdAt).getTime();
   if (now.getTime() - since >= SLOT_TTL) return false;
+  // A session that is done, archived or waits for the owner (to merge its PR, or to answer) spends
+  // nothing more: its slot is free, though the launch still holds the task until it is closed.
   const s = l.sessionId ? sessions.find((x) => x.id === l.sessionId) : undefined;
-  return !(s && (s.archived || s.state === 'done'));
+  return !(s && (s.archived || s.state === 'done' || s.state === 'needs_owner'));
 }
 
 const qualifies = (t: TaskRow) =>
@@ -117,6 +123,7 @@ export function planLaunches(input: ManagerInput, cfg: ManagerLimits, now: Date)
   const openTasks = new Set(input.tasks.map((t) => taskKey(t.repo, t.id)));
   const live = input.launches.filter((l) => holdsTask(l, openTasks, now));
   const running = input.launches.filter((l) => holdsSlot(l, input.sessions, openTasks, now));
+  const held = live.filter((l) => l.status !== 'approved' && !running.includes(l));
   const busyProjects = new Set(running.map((l) => l.projectId ?? l.repo));
   const today = now.toISOString().slice(0, 10);
   const startedToday = input.launches.filter(
@@ -136,8 +143,11 @@ export function planLaunches(input: ManagerInput, cfg: ManagerLimits, now: Date)
       (l) => l.status === 'dismissed' && taskKey(l.repo, l.taskId) === key && now.getTime() - l.createdAt.getTime() < DISMISS_TTL,
     );
     if (dismissed) continue;
+    // Too short a word («ui», «docs») would match unrelated PRs; the launched session checks again itself.
     const word = taskWord(t.id).toLowerCase();
-    const pr = input.openPrs.find((p) => p.repo === t.repo && (p.branch.toLowerCase().includes(word) || p.title.toLowerCase().includes(word)));
+    const pr =
+      word.length >= MIN_WORD &&
+      input.openPrs.find((p) => p.repo === t.repo && (p.branch.toLowerCase().includes(word) || p.title.toLowerCase().includes(word)));
     if (pr) {
       skipped.push({ task: t, reason: `в работе: PR #${pr.number}` });
       continue;
@@ -166,7 +176,7 @@ export function planLaunches(input: ManagerInput, cfg: ManagerLimits, now: Date)
       room--;
     }
   }
-  return { candidates, toClaim, skipped, running, startedToday };
+  return { candidates, toClaim, skipped, running, held, startedToday };
 }
 
 /** What the launched session is told: take this one task by the standard, up to a green PR. */
@@ -176,10 +186,10 @@ export function launchPrompt(t: TaskRow): string {
     `Ты сессия, которую запустил менеджер Warehouse. Твоя задача — одна: «${t.title}» в репозитории ${t.repo}, файл ${path} (${t.url}).`,
     '',
     'Работай по стандарту ведения проекта (блок «Стандарт ведения проекта» в CLAUDE.md репозитория):',
-    `1. Прочитай docs/project.md и ${path}. Проверь DoR: задача должна быть ready, с «Зачем» и «Готово, когда», без вопроса к владельцу. Если это не так или задача уже кем-то взята — не начинай, ничего не меняй и закончи строкой «Статус: ждёт владельца — <что не так с задачей>».`,
+    `1. Прочитай docs/project.md и ${path}. Проверь DoR: задача должна быть ready, с «Зачем» и «Готово, когда», без вопроса к владельцу. Проверь, что её никто не взял: нет открытого PR, который меняет ${path} или называет «${t.id}». Если задача не готова или взята — не начинай, ничего не меняй и закончи строкой «Статус: ждёт владельца — <что не так с задачей>».`,
     '2. Работай в своей ветке claude/…: поставь в задаче status: in-progress, branch и updated.',
     '3. Сделай задачу: сначала падающий тест, где он уместен; проверки репозитория перед пушем.',
-    '4. Открой PR в main и доведи CI до зелёного: запушил — прочитай логи прогона.',
+    `4. Открой PR в main, в заголовке — id задачи «${t.id}», и доведи CI до зелёного: запушил — прочитай логи прогона.`,
     '5. Пройди DoD: задача в docs/archive/backlog/ со status: done и номером PR, устаревшие документы обновлены, новое записано задачами.',
     '6. Не мержи PR: мержит владелец. Не запускай TestFlight, деплой и другие выпуски.',
     '',

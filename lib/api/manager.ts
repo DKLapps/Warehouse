@@ -54,7 +54,9 @@ export function managerView(s: ManagerState) {
     mode: s.mode,
     limits: s.limits,
     running: s.plan.running,
-    proposals: s.plan.candidates.slice(0, Math.max(s.limits.daily, s.plan.candidates.filter((c) => c.launch).length)).map((c) => ({
+    held: s.plan.held,
+    // The first few candidates, and every approved one wherever it stands.
+    proposals: s.plan.candidates.filter((c, i) => i < s.limits.daily || c.launch).map((c) => ({
       task: c.task,
       approved: c.launch !== null,
       launchId: c.launch?.id ?? null,

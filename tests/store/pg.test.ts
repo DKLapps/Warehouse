@@ -420,6 +420,14 @@ describe('manager launches', () => {
     expect(await store.approveLaunch(t(), NOW)).toBe('ok');
   });
 
+  it('a claim lost for an hour does not block approving the task again', async () => {
+    await store.approveLaunch(t(), minutesAgo(180));
+    const [approved] = await store.listLaunches(minutesAgo(200));
+    await store.claimLaunches([approved!.id], [], minutesAgo(170));
+    expect(await store.approveLaunch(t(), NOW)).toBe('ok');
+    expect((await store.listLaunches(minutesAgo(200))).map((l) => l.status).sort()).toEqual(['approved', 'failed']);
+  });
+
   it('putting a task off is remembered', async () => {
     await store.dismissLaunch(t(), NOW);
     expect((await store.listLaunches(minutesAgo(60)))[0]).toMatchObject({ status: 'dismissed' });

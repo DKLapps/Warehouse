@@ -36,6 +36,7 @@ const MANAGER = {
   running: [
     { id: 'l1', repo: 'dkicekeeper/Tenra', taskId: '2026-11-25-x', title: 'Перенести планы в docs/plans', status: 'started', startedAt: new Date(Date.now() - 50 * 60_000).toISOString(), claimedAt: null, sessionId: 'session_01Abc' },
   ],
+  held: [{ id: 'l0', repo: 'dkicekeeper/Platina', taskId: '2026-11-20-y', title: 'Обновить страницу стора', status: 'started', startedAt: new Date(Date.now() - 26 * 3600_000).toISOString(), claimedAt: null, sessionId: 'session_02Xyz' }],
   proposals: [{ task: cloudkit, approved: false, launchId: null }],
   skipped: [{ task: { ...cloudkit, id: '2026-11-26-other', title: 'Другая' }, reason: 'ждёт очередь macOS' }],
   startedToday: 1,
@@ -179,6 +180,7 @@ describe('the manager', () => {
     expect(await page.getByTestId('manager-mode').textContent()).toContain('предлагает');
     expect(await page.getByTestId('manager-running').textContent()).toContain('Перенести планы в docs/plans');
     expect(await page.getByTestId('manager-proposal').textContent()).toContain('Выкатить схему CloudKit');
+    expect(await page.getByTestId('manager-held').textContent()).toContain('ждёт вас');
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/backlog-manager.png`, fullPage: true });
     await page.getByRole('button', { name: 'Запустить' }).click();

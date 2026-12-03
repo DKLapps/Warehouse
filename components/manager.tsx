@@ -5,11 +5,15 @@ import type { TaskRow } from '@/lib/domain/backlog';
 import { duration } from './format';
 import { Chip, EmptyRow, Section, SmallButton, link } from './page';
 
+type LaunchRow = { id: string; repo: string; taskId: string; title: string; status: string; startedAt: string | null; claimedAt: string | null; sessionId: string | null };
+
 /** The manager as /api/backlog gives it (dates as strings). */
 export interface ManagerData {
   mode: 'off' | 'propose' | 'auto';
   limits: { daily: number; concurrent: number };
-  running: { id: string; repo: string; taskId: string; title: string; status: string; startedAt: string | null; claimedAt: string | null; sessionId: string | null }[];
+  running: LaunchRow[];
+  /** Launches that hold their task while their session waits (for a merge, or stopped). */
+  held: LaunchRow[];
   proposals: { task: TaskRow; approved: boolean; launchId: string | null }[];
   skipped: { task: TaskRow; reason: string }[];
   startedToday: number;
@@ -53,9 +57,9 @@ export function ManagerBlock({ manager: m, onChanged }: { manager: ManagerData; 
         {error && <p className="px-3 py-2 text-destructive">{error}</p>}
         {m.mode === 'off' && <EmptyRow>Менеджер выключен: включите его в настройках.</EmptyRow>}
 
-        {m.running.map((l) => (
-          <div key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5" data-testid="manager-running">
-            <Chip tone="good">{l.status === 'started' ? 'идёт' : 'запускается'}</Chip>
+        {[...m.running.map((l) => ({ l, held: false })), ...m.held.map((l) => ({ l, held: true }))].map(({ l, held }) => (
+          <div key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5" data-testid={held ? 'manager-held' : 'manager-running'}>
+            {held ? <Chip tone="plain">ждёт вас</Chip> : <Chip tone="good">{l.status === 'started' ? 'идёт' : 'запускается'}</Chip>}
             <span className="min-w-0 flex-1">
               {l.title}
               <span className="block text-xs text-muted-foreground">
@@ -108,7 +112,7 @@ export function ManagerBlock({ manager: m, onChanged }: { manager: ManagerData; 
             );
           })}
 
-        {m.mode !== 'off' && m.running.length === 0 && m.proposals.length === 0 && <EmptyRow>Готовых задач нет.</EmptyRow>}
+        {m.mode !== 'off' && m.running.length + m.held.length + m.proposals.length === 0 && <EmptyRow>Готовых задач нет.</EmptyRow>}
 
         {m.skipped.length > 0 && (
           <details className="px-3 py-2.5 text-xs">
