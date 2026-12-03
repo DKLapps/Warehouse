@@ -59,6 +59,12 @@ function lastQuietEnd(now: Date, cfg: Settings): Date {
   return new Date(now.getTime() - since * MINUTE - seconds * 1000 - now.getMilliseconds());
 }
 
+/** A titled part of the morning digest after its items. */
+export interface DigestSection {
+  title: string;
+  lines: string[];
+}
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function links(item: StoredItem, baseUrl: string): string {
@@ -88,7 +94,7 @@ function formatDigest(
   notes: StoredItem[],
   nameOf: (i: StoredItem) => string,
   baseUrl: string,
-  numbers: string[] = [],
+  sections: DigestSection[] = [],
 ): string {
   const cut = (t: string) => (t.length > DIGEST_LINE_CHARS ? `${t.slice(0, DIGEST_LINE_CHARS - 1)}…` : t);
   const line = (i: StoredItem) => `• <b>${esc(nameOf(i))}</b> · ${esc(cut(i.text))}`;
@@ -114,13 +120,21 @@ function formatDigest(
   };
   section('Ждёт вас', requests);
   section('Заметки', notes);
-  if (numbers.length > 0 && hidden === 0) {
+  // The sections (metrics, the manager) follow the items, and only while everything above fitted.
+  for (const sec of sections) {
+    if (sec.lines.length === 0 || hidden > 0) continue;
     if (parts.length > 0) add('');
-    if (add('<b>Цифры за вчера</b>')) for (const n of numbers) if (!add(`• ${esc(cut(n))}`)) break;
+    if (add(`<b>${esc(sec.title)}</b>`)) for (const n of sec.lines) if (!add(`• ${esc(cut(n))}`)) break;
   }
   if (hidden > 0) parts.push(more(hidden));
   parts.push(footer);
   return parts.join('\n');
+}
+
+/** True in the minute (or the first run after it) when the morning digest is due. */
+export function isDigestDue(now: Date, cfg: Settings): boolean {
+  if (cfg.telegramChatId === null || inQuietHours(now, cfg)) return false;
+  return cfg.lastDigestAt === null || cfg.lastDigestAt.getTime() < lastQuietEnd(now, cfg).getTime();
 }
 
 export function planNotifications(
@@ -129,8 +143,8 @@ export function planNotifications(
   now: Date,
   cfg: Settings,
   baseUrl: string,
-  /** Yesterday's numbers for the morning digest; it goes out for them alone. */
-  metricsLines: string[] = [],
+  /** More of the morning digest (yesterday's numbers, the manager); it goes out for them alone. */
+  sections: DigestSection[] = [],
 ): NotifyPlan {
   if (cfg.telegramChatId === null || inQuietHours(now, cfg)) return { actions: [], digestDue: false };
 
@@ -151,14 +165,14 @@ export function planNotifications(
     if (text !== i.notifiedText) actions.push({ type: 'edit', itemId: i.id, messageId: i.telegramMessageId, text });
   }
 
-  const digestDue = cfg.lastDigestAt === null || cfg.lastDigestAt.getTime() < lastQuietEnd(now, cfg).getTime();
+  const digestDue = isDigestDue(now, cfg);
   if (digestDue) {
     const notes = pending.filter((i) => i.level === 'note');
-    if (due.length + notes.length + metricsLines.length > 0) {
+    if (due.length + notes.length + sections.reduce((n, s) => n + s.lines.length, 0) > 0) {
       actions.push({
         type: 'send',
         itemIds: [...due, ...notes].map((i) => i.id),
-        text: formatDigest(due, notes, nameOf, baseUrl, metricsLines),
+        text: formatDigest(due, notes, nameOf, baseUrl, sections),
         digest: true,
         fallback: due.map((i) => ({ itemId: i.id, text: formatItem(i, nameOf(i), baseUrl) })),
       });

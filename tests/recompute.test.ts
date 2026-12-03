@@ -235,6 +235,27 @@ describe('recompute', () => {
     expect(notifier.sent).toHaveLength(0);
   });
 
+  it('the morning digest carries the manager: what it launched and what it proposes', async () => {
+    await store.patchSettings({ lastDigestAt: minutesAgo(30 * 60) });
+    await store.ensureRepo('dkicekeeper/Dalada', 'main', 'Dalada');
+    await store.replaceRepoDocs(
+      'dkicekeeper/Dalada',
+      [{ repo: 'dkicekeeper/Dalada', path: 'docs/backlog/2026-11-26-paths.md', kind: 'task', id: '2026-11-26-paths', title: 'Пути', status: 'ready', fields: { status: 'ready', priority: 2, size: 's' }, body: '', blobSha: 'a' }],
+      't1',
+      NOW,
+    );
+    expect(await go()).toMatchObject({ sent: 1 });
+    expect(notifier.sent[0]?.html).toContain('<b>Менеджер</b>');
+    expect(notifier.sent[0]?.html).toContain('Предлагает: Dalada — Пути');
+  });
+
+  it('a launch that failed is a note', async () => {
+    const [l] = await store.claimLaunches([], [{ repo: 'o/r', taskId: '2026-11-26-x', title: 'Икс', projectId: null }], minutesAgo(10));
+    await store.markFailed(l!.id, 'create_session: denied', minutesAgo(9));
+    await go();
+    expect((await store.loadItems()).find((i) => i.kind === 'manager_failed')?.text).toContain('Икс');
+  });
+
   it('two recomputes at once send the morning digest once, even when it carries only numbers', async () => {
     await store.patchSettings({ lastDigestAt: minutesAgo(30 * 60), revenuecatProjects: { p1: { name: 'Без проекта', projectId: null } } });
     await store.upsertMetricDays([{ app: 'rc:p1', source: 'revenuecat', metric: 'trials_new', day: '2026-11-24', value: 2, unit: 'count' }]);

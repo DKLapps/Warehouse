@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskRow } from '@/lib/domain/backlog';
+import { managerAlerts } from '@/lib/domain/attention';
 import {
   holdsSlot,
   holdsTask,
@@ -196,5 +197,20 @@ describe('launchPrompt', () => {
     expect(p).toContain('docs/project.md');
     expect(p).toMatch(/не мержи/i);
     expect(p).toContain('Статус:');
+  });
+});
+
+describe('managerAlerts', () => {
+  it('a failed launch, or a claim that never started within the hour, is a note for a day', () => {
+    const failed = launch({ status: 'failed', error: 'create_session: denied', claimedAt: minutesAgo(30) });
+    const lost = launch({ id: 'l2', status: 'claimed', claimedAt: minutesAgo(90), startedAt: null, sessionId: null });
+    const fresh = launch({ id: 'l3', status: 'claimed', claimedAt: minutesAgo(10), startedAt: null, sessionId: null });
+    const old = launch({ id: 'l4', status: 'failed', error: 'x', claimedAt: minutesAgo(25 * 60) });
+    const items = managerAlerts([failed, lost, fresh, old], NOW);
+    expect(items.map((i) => i.key)).toEqual(['manager:failed:l1', 'manager:failed:l2']);
+    expect(items[0]).toMatchObject({ kind: 'manager_failed', level: 'note', projectId: 'p-dalada', repo: 'dkicekeeper/Dalada' });
+    expect(items[0]!.text).toContain('Устаревшие пути в документах');
+    expect(items[0]!.text).toContain('create_session: denied');
+    expect(items[1]!.text).toContain('сессия не запустилась за час');
   });
 });
