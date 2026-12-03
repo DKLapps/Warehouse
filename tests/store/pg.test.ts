@@ -376,3 +376,67 @@ describe('metric reads', () => {
     expect(await store.loadMetricReads('apple_ads')).toEqual([]);
   });
 });
+
+describe('manager launches', () => {
+  const t = (taskId = '2026-11-26-a') => ({ repo: 'o/r', taskId, title: 'Задача', projectId: null });
+
+  it('approving a task makes one approved launch; approving it again says it is taken', async () => {
+    expect(await store.approveLaunch(t(), NOW)).toBe('ok');
+    expect(await store.approveLaunch(t(), NOW)).toBe('taken');
+    expect(await store.listLaunches(minutesAgo(60))).toMatchObject([{ repo: 'o/r', taskId: '2026-11-26-a', status: 'approved' }]);
+  });
+
+  it('claiming takes the approved ones and new ones, once', async () => {
+    await store.approveLaunch(t('2026-11-26-a'), NOW);
+    const [approved] = await store.listLaunches(minutesAgo(60));
+    const got = await store.claimLaunches([approved!.id], [t('2026-11-26-b')], NOW);
+    expect(got.map((l) => [l.taskId, l.status])).toEqual([
+      ['2026-11-26-a', 'claimed'],
+      ['2026-11-26-b', 'claimed'],
+    ]);
+    expect(await store.claimLaunches([approved!.id], [t('2026-11-26-b')], NOW)).toEqual([]);
+  });
+
+  it('two claims at once of the same task take it once', async () => {
+    const [a, b] = await Promise.all([store.claimLaunches([], [t()], NOW), store.claimLaunches([], [t()], NOW)]);
+    expect(a!.length + b!.length).toBe(1);
+  });
+
+  it('a claim lost for an hour gives way to a new one, and is marked failed', async () => {
+    await store.claimLaunches([], [t()], minutesAgo(90));
+    const got = await store.claimLaunches([], [t()], NOW);
+    expect(got).toHaveLength(1);
+    const all = await store.listLaunches(minutesAgo(200));
+    expect(all.map((l) => l.status).sort()).toEqual(['claimed', 'failed']);
+  });
+
+  it('started and failed only from claimed; release frees the task', async () => {
+    const [l] = await store.claimLaunches([], [t()], NOW);
+    expect(await store.markStarted(l!.id, 'session_x', NOW)).toBe(true);
+    expect(await store.markStarted(l!.id, 'session_y', NOW)).toBe(false);
+    expect(await store.markFailed(l!.id, 'boom', NOW)).toBe(false);
+    expect((await store.listLaunches(minutesAgo(60)))[0]).toMatchObject({ status: 'started', sessionId: 'session_x', startedAt: NOW });
+    expect(await store.releaseLaunch(l!.id, NOW)).toBe(true);
+    expect(await store.approveLaunch(t(), NOW)).toBe('ok');
+  });
+
+  it('putting a task off is remembered', async () => {
+    await store.dismissLaunch(t(), NOW);
+    expect((await store.listLaunches(minutesAgo(60)))[0]).toMatchObject({ status: 'dismissed' });
+  });
+
+  it('old finished launches drop out of the list, live ones of any age stay', async () => {
+    const [old] = await store.claimLaunches([], [t('2026-10-01-old')], minutesAgo(40 * 1440));
+    await store.markStarted(old!.id, 'session_old', minutesAgo(40 * 1440));
+    await store.dismissLaunch(t('2026-10-02-gone'), minutesAgo(40 * 1440));
+    expect((await store.listLaunches(minutesAgo(30 * 1440))).map((l) => l.taskId)).toEqual(['2026-10-01-old']);
+  });
+});
+
+describe('manager settings', () => {
+  it('default to proposing, 2 a day, 2 at once, and can be changed', async () => {
+    expect(await store.getSettings()).toMatchObject({ managerMode: 'propose', managerDailyLimit: 2, managerConcurrentLimit: 2 });
+    await store.patchSettings({ managerMode: 'auto', managerDailyLimit: 3, managerConcurrentLimit: 1 });
+    expect(await store.getSettings()).toMatchObject({ managerMode: 'auto', managerDailyLimit: 3, managerConcurrentLimit: 1 });
+  });
+});

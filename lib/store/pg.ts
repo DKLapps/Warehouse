@@ -15,8 +15,9 @@ import {
   type Settings,
   type Snapshot,
 } from '@/lib/domain/types';
-import type { DocsState, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
+import type { DocsState, LaunchTask, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
+import type { Launch, LaunchStatus, ManagerMode } from '@/lib/domain/manager';
 import type { MetricDay, MetricName, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
 /** The one thing the store needs from a Postgres driver. */
@@ -208,6 +209,9 @@ function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
   if ('metricsTrialCostLimit' in p) c.metrics_trial_cost_limit = p.metricsTrialCostLimit;
   if ('metricsInDigest' in p) c.metrics_in_digest = p.metricsInDigest;
   if ('revenuecatProjects' in p) c.revenuecat_projects = JSON.stringify(p.revenuecatProjects ?? {});
+  if ('managerMode' in p) c.manager_mode = p.managerMode;
+  if ('managerDailyLimit' in p) c.manager_daily_limit = p.managerDailyLimit;
+  if ('managerConcurrentLimit' in p) c.manager_concurrent_limit = p.managerConcurrentLimit;
   if ('telegramLinkCode' in p) {
     c.telegram_link_code = p.telegramLinkCode?.code ?? null;
     c.telegram_link_expires_at = p.telegramLinkCode?.expiresAt ?? null;
@@ -216,6 +220,22 @@ function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
 }
 
 const IDS = 'select jsonb_array_elements_text($1::text::jsonb)';
+
+const toLaunch = (r: Row): Launch => ({
+  id: String(r.id),
+  repo: String(r.repo),
+  taskId: String(r.task_id),
+  title: String(r.title),
+  projectId: str(r.project_id),
+  status: r.status as LaunchStatus,
+  createdAt: must(r.created_at),
+  claimedAt: date(r.claimed_at),
+  startedAt: date(r.started_at),
+  sessionId: str(r.session_id),
+  error: str(r.error),
+});
+
+const LIVE = "status in ('approved', 'claimed', 'started')";
 
 /** The stored map of RevenueCat projects; anything unreadable is no projects, not a failure. */
 function parseRcProjects(v: unknown): Settings['revenuecatProjects'] {
@@ -308,6 +328,10 @@ export class PgStore implements Store {
       metricsTrialCostLimit: r.metrics_trial_cost_limit === undefined ? DEFAULT_SETTINGS.metricsTrialCostLimit : num(r.metrics_trial_cost_limit),
       metricsInDigest: r.metrics_in_digest === undefined ? DEFAULT_SETTINGS.metricsInDigest : Boolean(r.metrics_in_digest),
       revenuecatProjects: parseRcProjects(r.revenuecat_projects),
+      managerMode: (r.manager_mode as ManagerMode | undefined) ?? DEFAULT_SETTINGS.managerMode,
+      managerDailyLimit: r.manager_daily_limit === undefined ? DEFAULT_SETTINGS.managerDailyLimit : num(r.manager_daily_limit),
+      managerConcurrentLimit:
+        r.manager_concurrent_limit === undefined ? DEFAULT_SETTINGS.managerConcurrentLimit : num(r.manager_concurrent_limit),
     };
   }
 
@@ -478,6 +502,85 @@ export class PgStore implements Store {
         [id, ts(at), messageId, textByItem[id] ?? null],
       );
     }
+  }
+
+  async listLaunches(since: Date): Promise<Launch[]> {
+    const rows = await this.sql.query(
+      `select * from manager_launches where created_at >= $1::timestamptz or ${LIVE} order by created_at, id`,
+      [ts(since)],
+    );
+    return rows.map(toLaunch);
+  }
+
+  async approveLaunch(t: LaunchTask, now: Date): Promise<'ok' | 'taken'> {
+    const rows = await this.sql.query(
+      `insert into manager_launches (repo, task_id, title, project_id, status, created_at, approved_at)
+       values ($1, $2, $3, $4, 'approved', $5::timestamptz, $5::timestamptz)
+       on conflict (repo, task_id) where ${LIVE} do nothing returning id`,
+      [t.repo, t.taskId, t.title, t.projectId, ts(now)],
+    );
+    return rows.length > 0 ? 'ok' : 'taken';
+  }
+
+  async dismissLaunch(t: LaunchTask, now: Date): Promise<void> {
+    await this.sql.query(
+      `insert into manager_launches (repo, task_id, title, project_id, status, created_at)
+       values ($1, $2, $3, $4, 'dismissed', $5::timestamptz)`,
+      [t.repo, t.taskId, t.title, t.projectId, ts(now)],
+    );
+  }
+
+  async releaseLaunch(id: string, now: Date): Promise<boolean> {
+    const rows = await this.sql.query(
+      `update manager_launches set status = 'released', error = coalesce(error, 'отпущен ' || $2) where id = $1 and ${LIVE} returning id`,
+      [id, ts(now)],
+    );
+    return rows.length > 0;
+  }
+
+  async claimLaunches(ids: string[], fresh: LaunchTask[], now: Date): Promise<Launch[]> {
+    const taken: Launch[] = [];
+    if (ids.length > 0) {
+      const rows = await this.sql.query(
+        `update manager_launches set status = 'claimed', claimed_at = $2::timestamptz
+          where id in (${IDS}) and status = 'approved' returning *`,
+        [JSON.stringify(ids), ts(now)],
+      );
+      taken.push(...rows.map(toLaunch));
+    }
+    for (const t of fresh) {
+      // A claim that never became a session gives way: an hour is far more than a launch takes.
+      await this.sql.query(
+        `update manager_launches set status = 'failed', error = coalesce(error, 'сессия не запустилась за час')
+          where repo = $1 and task_id = $2 and status = 'claimed' and claimed_at < $3::timestamptz - interval '1 hour'`,
+        [t.repo, t.taskId, ts(now)],
+      );
+      const rows = await this.sql.query(
+        `insert into manager_launches (repo, task_id, title, project_id, status, created_at, claimed_at)
+         values ($1, $2, $3, $4, 'claimed', $5::timestamptz, $5::timestamptz)
+         on conflict (repo, task_id) where ${LIVE} do nothing returning *`,
+        [t.repo, t.taskId, t.title, t.projectId, ts(now)],
+      );
+      taken.push(...rows.map(toLaunch));
+    }
+    return taken;
+  }
+
+  async markStarted(id: string, sessionId: string, now: Date): Promise<boolean> {
+    const rows = await this.sql.query(
+      `update manager_launches set status = 'started', session_id = $2, started_at = $3::timestamptz
+        where id = $1 and status = 'claimed' returning id`,
+      [id, sessionId, ts(now)],
+    );
+    return rows.length > 0;
+  }
+
+  async markFailed(id: string, error: string, now: Date): Promise<boolean> {
+    const rows = await this.sql.query(
+      `update manager_launches set status = 'failed', error = $2 where id = $1 and status = 'claimed' returning id`,
+      [id, `${error.slice(0, 280)} (${now.toISOString().slice(0, 16)})`],
+    );
+    return rows.length > 0;
   }
 
   async claimDigest(prev: Date | null, now: Date): Promise<boolean> {

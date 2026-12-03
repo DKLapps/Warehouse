@@ -1,4 +1,12 @@
+import type { Launch } from '@/lib/domain/manager';
 import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
+
+export interface LaunchTask {
+  repo: string;
+  taskId: string;
+  title: string;
+  projectId: string | null;
+}
 import type { DesiredItem } from '@/lib/domain/attention';
 import type { ItemChanges, ItemPatch, StoredItem } from '@/lib/domain/items';
 import type { ProjectDoc } from '@/lib/domain/docs';
@@ -74,6 +82,19 @@ export interface Store {
    * False when another worker took it first.
    */
   claimDigest(prev: Date | null, now: Date): Promise<boolean>;
+  /** Launches created since `since`, and the live ones (approved, claimed, started) of any age. */
+  listLaunches(since: Date): Promise<Launch[]>;
+  approveLaunch(t: LaunchTask, now: Date): Promise<'ok' | 'taken'>;
+  dismissLaunch(t: LaunchTask, now: Date): Promise<void>;
+  releaseLaunch(id: string, now: Date): Promise<boolean>;
+  /**
+   * Takes launches for the executor, atomically: approved ones by id become claimed, and new claimed
+   * ones are made for `fresh` tasks. A task already live is not taken twice; a claim left without a
+   * session for an hour is marked failed and gives way. Returns what was taken.
+   */
+  claimLaunches(ids: string[], fresh: LaunchTask[], now: Date): Promise<Launch[]>;
+  markStarted(id: string, sessionId: string, now: Date): Promise<boolean>;
+  markFailed(id: string, error: string, now: Date): Promise<boolean>;
 
   upsertSession(session: SessionPatch): Promise<void>;
   /**
