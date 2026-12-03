@@ -1,12 +1,13 @@
 ---
-status: in-progress
+status: done
 type: feature
 priority: 2
 size: l
 created: 2026-11-26
 updated: 2026-12-03
-plan: plans/2026-12-03-manager.md
+plan: archive/plans/2026-12-03-manager.md
 branch: claude/wizardly-ptolemy-l81oa3
+pr: 16
 ---
 # Подсистема 5: автономный менеджер
 
@@ -23,4 +24,4 @@ branch: claude/wizardly-ptolemy-l81oa3
 - режим и лимиты меняются в настройках.
 
 Заметки: [дизайн](../plans/2026-12-03-manager-design.md), [план](../plans/2026-12-03-manager.md).
-Строка в [дорожной карте](../roadmap.md).
+Строка в [дорожной карте](../../roadmap.md).
