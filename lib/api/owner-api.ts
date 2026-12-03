@@ -1,3 +1,4 @@
+import { managerState, managerView } from './manager';
 import { isStale } from '@/lib/domain/queue';
 import { macHistory } from '@/lib/domain/mac-history';
 import { randomInt } from 'node:crypto';
@@ -79,8 +80,11 @@ export async function handleBacklog(deps: OwnerDeps): Promise<Response> {
     store.listDocsState().catch(() => []),
   ]);
   const read = state.map((s) => s.syncedAt?.getTime() ?? 0).filter((t) => t > 0);
+  // Right after a deploy the launches table may not exist yet: the backlog still opens.
+  const manager = await managerState(deps.store, now).then(managerView, () => null);
   return json({
     ...buildBacklogView(snap.projects, snap.repos, docs, now),
+    manager,
     syncedAt: read.length > 0 ? new Date(Math.max(...read)).toISOString() : null,
   });
 }
