@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import type { TaskRow } from '@/lib/domain/backlog';
+import {
+  holdsSlot,
+  holdsTask,
+  launchPrompt,
+  planLaunches,
+  taskWord,
+  type Launch,
+  type ManagerInput,
+} from '@/lib/domain/manager';
+import { NOW, minutesAgo } from '../helpers/factories';
+
+const task = (over: Partial<TaskRow> = {}): TaskRow => ({
+  id: '2026-11-26-stale-doc-paths',
+  project: 'Dalada',
+  projectId: 'p-dalada',
+  repo: 'dkicekeeper/Dalada',
+  title: 'Устаревшие пути в документах',
+  status: 'ready',
+  type: 'chore',
+  priority: 2,
+  size: 's',
+  needsOwner: null,
+  plan: null,
+  branch: null,
+  pr: null,
+  updated: '2026-11-26',
+  body: '',
+  url: 'https://github.com/dkicekeeper/Dalada/blob/main/docs/backlog/2026-11-26-stale-doc-paths.md',
+  ...over,
+});
+
+const launch = (over: Partial<Launch> = {}): Launch => ({
+  id: 'l1',
+  repo: 'dkicekeeper/Dalada',
+  taskId: '2026-11-26-stale-doc-paths',
+  title: 'Устаревшие пути в документах',
+  projectId: 'p-dalada',
+  status: 'started',
+  createdAt: minutesAgo(60),
+  claimedAt: minutesAgo(60),
+  startedAt: minutesAgo(59),
+  sessionId: 'session_abc',
+  error: null,
+  ...over,
+});
+
+const input = (over: Partial<ManagerInput> = {}): ManagerInput => ({
+  tasks: [task()],
+  launches: [],
+  openPrs: [],
+  sessions: [],
+  macRepos: new Set(),
+  macWaiting: false,
+  ...over,
+});
+const AUTO = { mode: 'auto' as const, dailyLimit: 2, concurrentLimit: 2 };
+const PROPOSE = { ...AUTO, mode: 'propose' as const };
+const ids = (c: { task: TaskRow }[]) => c.map((x) => x.task.id);
+
+describe('taskWord', () => {
+  it('is the id without its date', () => {
+    expect(taskWord('2026-11-26-stale-doc-paths')).toBe('stale-doc-paths');
+    expect(taskWord('no-date')).toBe('no-date');
+  });
+});
+
+describe('planLaunches: which tasks qualify', () => {
+  it('a ready task of size s or m with nothing in its way is a candidate', () => {
+    const plan = planLaunches(input({ tasks: [task(), task({ id: '2026-11-27-other', size: 'm' })] }), AUTO, NOW);
+    expect(ids(plan.candidates)).toEqual(['2026-11-26-stale-doc-paths', '2026-11-27-other']);
+  });
+
+  it.each([
+    ['an idea', { status: 'idea' }],
+    ['a blocked task', { status: 'blocked' }],
+    ['a task that waits for the owner', { needsOwner: 'решить' }],
+    ['a task with a branch', { branch: 'claude/x' }],
+    ['a task with a PR', { pr: 12 }],
+    ['size l', { size: 'l' }],
+    ['no size', { size: null }],
+  ])('%s is not', (_n, over) => {
+    expect(planLaunches(input({ tasks: [task(over as Partial<TaskRow>)] }), AUTO, NOW).candidates).toEqual([]);
+  });
+
+  it('a task someone took by hand (an open PR with its word) is skipped, with the reason', () => {
+    const plan = planLaunches(
+      input({ openPrs: [{ repo: 'dkicekeeper/Dalada', branch: 'claude/stale-doc-paths-x1', title: 'Fix', number: 7 }] }),
+      AUTO,
+      NOW,
+    );
+    expect(plan.candidates).toEqual([]);
+    expect(plan.skipped).toEqual([{ task: expect.objectContaining({ id: '2026-11-26-stale-doc-paths' }), reason: 'в работе: PR #7' }]);
+  });
+
+  it('a PR in another repository with the same word does not count', () => {
+    const plan = planLaunches(input({ openPrs: [{ repo: 'dkicekeeper/Tenra', branch: 'claude/stale-doc-paths', title: '', number: 1 }] }), AUTO, NOW);
+    expect(plan.candidates).toHaveLength(1);
+  });
+
+  it('a repository that builds on macOS waits while the macOS queue has someone waiting', () => {
+    const base = { macRepos: new Set(['dkicekeeper/Dalada']) };
+    expect(planLaunches(input({ ...base, macWaiting: true }), AUTO, NOW).skipped[0]?.reason).toBe('ждёт очередь macOS');
+    expect(planLaunches(input({ ...base, macWaiting: false }), AUTO, NOW).candidates).toHaveLength(1);
+  });
+
+  it('a task with a live launch is not offered again', () => {
+    const plan = planLaunches(input({ launches: [launch()] }), AUTO, NOW);
+    expect(plan.candidates).toEqual([]);
+    expect(plan.running).toHaveLength(1);
+  });
+
+  it('a task the owner put off is not offered for 14 days', () => {
+    const off = (days: number) => launch({ status: 'dismissed', createdAt: minutesAgo(days * 1440), claimedAt: null, startedAt: null, sessionId: null });
+    expect(planLaunches(input({ launches: [off(3)] }), AUTO, NOW).candidates).toEqual([]);
+    expect(planLaunches(input({ launches: [off(15)] }), AUTO, NOW).candidates).toHaveLength(1);
+  });
+});
+
+describe('planLaunches: order and limits', () => {
+  const t = (project: string, id: string, priority: number) =>
+    task({ id, priority, projectId: `p-${project}`, project, repo: `dkicekeeper/${project}` });
+
+  it('by priority, then one per project in turn, then the older first', () => {
+    const plan = planLaunches(
+      input({
+        tasks: [t('Tenra', '2026-11-20-b', 2), t('Tenra', '2026-11-19-a', 2), t('Dalada', '2026-11-25-c', 2), t('Platina', '2026-11-26-d', 1)],
+      }),
+      { ...AUTO, dailyLimit: 9, concurrentLimit: 9 },
+      NOW,
+    );
+    expect(ids(plan.candidates)).toEqual(['2026-11-26-d', '2026-11-19-a', '2026-11-25-c', '2026-11-20-b']);
+  });
+
+  it('auto takes up to the daily and concurrent limits, one per project', () => {
+    const tasks = [t('Tenra', '2026-11-19-a', 2), t('Tenra', '2026-11-20-b', 2), t('Dalada', '2026-11-25-c', 2), t('Platina', '2026-11-26-d', 2)];
+    expect(ids(planLaunches(input({ tasks }), AUTO, NOW).toClaim)).toEqual(['2026-11-19-a', '2026-11-25-c']);
+    // One started today already: one more.
+    const today = launch({ repo: 'dkicekeeper/X', taskId: 'gone', projectId: 'p-x', startedAt: minutesAgo(30), claimedAt: minutesAgo(31), status: 'started' });
+    const sessions = [{ id: 'session_abc', state: 'done' as const, archived: false }];
+    expect(planLaunches(input({ tasks, launches: [today], sessions }), AUTO, NOW).toClaim).toHaveLength(1);
+  });
+
+  it('a project with a manager session going gets no second one', () => {
+    const tasks = [t('Dalada', '2026-11-25-c', 2), t('Dalada', '2026-11-26-e', 2)];
+    const busy = launch({ taskId: '2026-11-25-c', repo: 'dkicekeeper/Dalada', projectId: 'p-Dalada' });
+    const plan = planLaunches(input({ tasks, launches: [busy] }), AUTO, NOW);
+    expect(plan.toClaim).toEqual([]);
+    expect(plan.skipped.map((s) => s.reason)).toContain('у проекта уже идёт сессия менеджера');
+  });
+
+  it('propose claims only what the owner approved; off claims nothing', () => {
+    const approved = launch({ status: 'approved', claimedAt: null, startedAt: null, sessionId: null });
+    const plan = planLaunches(input({ tasks: [task(), task({ id: '2026-11-27-other' })], launches: [approved] }), PROPOSE, NOW);
+    expect(ids(plan.toClaim)).toEqual(['2026-11-26-stale-doc-paths']);
+    expect(plan.toClaim[0]?.launch?.id).toBe('l1');
+    expect(ids(plan.candidates)).toEqual(['2026-11-26-stale-doc-paths', '2026-11-27-other']);
+    expect(planLaunches(input({ launches: [approved] }), { ...AUTO, mode: 'off' }, NOW).toClaim).toEqual([]);
+  });
+});
+
+describe('holdsTask and holdsSlot', () => {
+  const open = new Set(['dkicekeeper/Dalada:2026-11-26-stale-doc-paths']);
+
+  it('a launch holds its task while the task is open, however long its PR waits', () => {
+    expect(holdsTask(launch({ startedAt: minutesAgo(10 * 1440) }), open, NOW)).toBe(true);
+    expect(holdsTask(launch(), new Set(), NOW)).toBe(false);
+  });
+
+  it('a claim that never started holds the task for an hour only', () => {
+    const claimed = (min: number) => launch({ status: 'claimed', claimedAt: minutesAgo(min), startedAt: null, sessionId: null });
+    expect(holdsTask(claimed(30), open, NOW)).toBe(true);
+    expect(holdsTask(claimed(61), open, NOW)).toBe(false);
+  });
+
+  it('a slot is free once the session is done or archived, or after three days', () => {
+    const live = [{ id: 'session_abc', state: 'working' as const, archived: false }];
+    expect(holdsSlot(launch(), live, open, NOW)).toBe(true);
+    expect(holdsSlot(launch(), [{ ...live[0]!, state: 'done' }], open, NOW)).toBe(false);
+    expect(holdsSlot(launch(), [{ ...live[0]!, archived: true }], open, NOW)).toBe(false);
+    expect(holdsSlot(launch({ startedAt: minutesAgo(3 * 1440 + 1) }), live, open, NOW)).toBe(false);
+    expect(holdsSlot(launch({ status: 'approved', startedAt: null }), live, open, NOW)).toBe(false);
+  });
+
+  it('released, failed and dismissed launches hold nothing', () => {
+    for (const status of ['released', 'failed', 'dismissed'] as const) expect(holdsTask(launch({ status }), open, NOW)).toBe(false);
+  });
+});
+
+describe('launchPrompt', () => {
+  it('names the repository and the task, keeps to the standard, does not merge, ends with a status line', () => {
+    const p = launchPrompt(task());
+    expect(p).toContain('dkicekeeper/Dalada');
+    expect(p).toContain('docs/backlog/2026-11-26-stale-doc-paths.md');
+    expect(p).toContain('docs/project.md');
+    expect(p).toMatch(/не мержи/i);
+    expect(p).toContain('Статус:');
+  });
+});
