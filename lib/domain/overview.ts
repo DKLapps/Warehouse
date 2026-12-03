@@ -40,6 +40,7 @@ export const KIND_LABEL: Record<ItemKind, string> = {
   ci_failed: 'CI упал',
   main_red: 'main красный',
   metrics_trial_cost: 'реклама',
+  manager_failed: 'менеджер',
 };
 
 const tabOf = (kind: ItemKind): InboxTab => (kind.startsWith('session_') ? 'sessions' : 'prs');

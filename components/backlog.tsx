@@ -4,12 +4,13 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BacklogView, DecisionRow, PlanRow, ProjectBacklog, TaskRow } from '@/lib/domain/backlog';
 import { duration, planLabel, plural, stageLabel, taskLabel, typeLabel } from './format';
+import { ManagerBlock, type ManagerData } from './manager';
 import { Chip, EmptyRow, Page, Pill, Section, link } from './page';
 import { Card, CardContent } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
 const POLL_MS = 60_000;
-type View = BacklogView & { syncedAt: string | null };
+type View = BacklogView & { syncedAt: string | null; manager: ManagerData | null };
 type Filter = 'open' | 'owner' | 'in-progress' | 'ready' | 'idea';
 
 const FILTERS: { id: Filter; label: string }[] = [
@@ -58,7 +59,7 @@ function useBacklog() {
     };
   }, [load]);
 
-  return { view, offline };
+  return { view, offline, reload: load };
 }
 
 /** The chosen project lives in the address, so a link from the board opens it. */
@@ -79,7 +80,7 @@ function useProjectParam(): [string | null, (id: string | null) => void] {
 }
 
 export function Backlog() {
-  const { view, offline } = useBacklog();
+  const { view, offline, reload } = useBacklog();
   const [projectId, chooseProject] = useProjectParam();
   const [filter, setFilter] = useState<Filter>('open');
 
@@ -120,6 +121,8 @@ export function Backlog() {
           )}
 
           {project && <PassportCard project={project} />}
+
+          {!project && view.manager && <ManagerBlock manager={view.manager} onChanged={() => void reload()} />}
 
           {view.projects.length > 0 && (
             <Section

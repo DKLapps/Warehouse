@@ -236,6 +236,34 @@ alter table settings add column metrics_in_digest boolean not null default true;
 alter table settings add column revenuecat_projects text not null default '{}'
 `;
 
+/**
+ * The manager's launches: the owner's approvals and put-offs, and the sessions started on tasks.
+ * One live launch per task at most, enforced here, not only in code: two executors may claim at once.
+ */
+const MANAGER = `
+create table manager_launches (
+  id text primary key default gen_random_uuid()::text,
+  repo text not null,
+  task_id text not null,
+  title text not null,
+  project_id text,
+  status text not null check (status in ('approved', 'claimed', 'started', 'failed', 'dismissed', 'released')),
+  created_at timestamptz not null,
+  approved_at timestamptz,
+  claimed_at timestamptz,
+  started_at timestamptz,
+  session_id text,
+  error text
+);
+create unique index manager_launches_live on manager_launches (repo, task_id)
+  where status in ('approved', 'claimed', 'started');
+alter table manager_launches enable row level security;
+alter table settings add column manager_mode text not null default 'propose'
+  check (manager_mode in ('off', 'propose', 'auto'));
+alter table settings add column manager_daily_limit integer not null default 2;
+alter table settings add column manager_concurrent_limit integer not null default 2
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: '0001_schema', sql: SCHEMA },
   { name: '0002_seed_projects', sql: SEED_PROJECTS },
@@ -243,6 +271,7 @@ export const MIGRATIONS: Migration[] = [
   { name: '0004_project_docs', sql: PROJECT_DOCS },
   { name: '0005_repo_github_id', sql: REPO_GITHUB_ID },
   { name: '0006_metrics', sql: METRICS },
+  { name: '0007_manager', sql: MANAGER },
 ];
 
 const TAG = '$wh_migration$';

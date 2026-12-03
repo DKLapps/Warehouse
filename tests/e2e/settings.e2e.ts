@@ -16,6 +16,7 @@ const VIEW = {
     { source: 'reconcile', lastOkAt: null, lastErrorAt: new Date(Date.now() - 60_000).toISOString(), note: 'boom' },
   ],
   metrics: { trialCostLimit: 15, inDigest: true, revenuecatProjects: [{ id: 'rc1', name: 'Tenra app', projectId: null }] },
+  manager: { mode: 'propose', dailyLimit: 2, concurrentLimit: 2 },
 };
 
 let browser: Browser;
@@ -86,4 +87,12 @@ it('metrics: the trial limit, the digest switch and a RevenueCat project post th
     { action: 'update', settings: { metricsTrialCostLimit: 12.5, metricsInDigest: false } },
     { action: 'linkRevenueCat', revenuecatId: 'rc1', projectId: 'p1' },
   ]);
+});
+
+it('manager: the mode and limits post as numbers', async () => {
+  const { page, posts } = await open();
+  await page.getByLabel(/Режим/).selectOption('auto');
+  await page.getByLabel('Запусков в сутки, не больше').fill('3');
+  await page.getByRole('button', { name: 'Сохранить' }).nth(1).click();
+  await expect.poll(() => posts).toEqual([{ action: 'update', settings: { managerMode: 'auto', managerDailyLimit: 3, managerConcurrentLimit: 2 } }]);
 });

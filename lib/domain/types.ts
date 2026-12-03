@@ -1,3 +1,4 @@
+import type { ManagerMode } from './manager';
 import type { RevenueCatProjects } from './metrics';
 // Shared domain types. Everything in lib/domain is pure: no network, no database, no clock
 // other than the `now` passed in.
@@ -105,6 +106,10 @@ export interface Settings {
   metricsInDigest: boolean;
   /** RevenueCat projects the keys see, and the Warehouse project chosen for each. */
   revenuecatProjects: RevenueCatProjects;
+  /** The manager: off, proposes (launches what the owner approved), or launches on its own. */
+  managerMode: ManagerMode;
+  managerDailyLimit: number;
+  managerConcurrentLimit: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -122,6 +127,9 @@ export const DEFAULT_SETTINGS: Settings = {
   metricsTrialCostLimit: 15,
   metricsInDigest: true,
   revenuecatProjects: {},
+  managerMode: 'propose',
+  managerDailyLimit: 2,
+  managerConcurrentLimit: 2,
 };
 
 export interface Snapshot {

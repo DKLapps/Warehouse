@@ -1,3 +1,4 @@
+import type { Launch } from './manager';
 import { formatMoney, type Money } from './metrics';
 import type { PullRequest, Repo, Run, Session, Settings, Snapshot } from './types';
 
@@ -10,7 +11,8 @@ export type ItemKind =
   | 'pr_ready'
   | 'ci_failed'
   | 'main_red'
-  | 'metrics_trial_cost';
+  | 'metrics_trial_cost'
+  | 'manager_failed';
 
 /** request: the owner was asked, or something is broken. note: the service worked it out itself. */
 export type ItemLevel = 'request' | 'note';
@@ -230,4 +232,28 @@ export function metricsAlerts(
     repo: null,
     since,
   }));
+}
+
+/** A launch the manager could not start: a note for a day, so the owner knows the task waits. */
+export function managerAlerts(launches: Launch[], now: Date): DesiredItem[] {
+  const HOUR = 60 * MINUTE;
+  const out: DesiredItem[] = [];
+  for (const l of launches) {
+    const at = (l.claimedAt ?? l.createdAt).getTime();
+    if (now.getTime() - at > 24 * HOUR) continue;
+    const lost = l.status === 'claimed' && now.getTime() - at > HOUR;
+    if (l.status !== 'failed' && !lost) continue;
+    out.push({
+      key: `manager:failed:${l.id}`,
+      kind: 'manager_failed',
+      level: 'note',
+      projectId: l.projectId,
+      text: `Менеджер не запустил «${l.title}»: ${lost ? 'сессия не запустилась за час' : (l.error ?? 'ошибка')}`,
+      sessionId: null,
+      pr: null,
+      repo: l.repo,
+      since: new Date(at),
+    });
+  }
+  return out;
 }
