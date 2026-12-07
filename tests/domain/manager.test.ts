@@ -211,6 +211,12 @@ describe('launchPrompt', () => {
     expect(p).toMatch(/заголов/);
   });
 
+  it('first attaches the repository when the session starts without one', () => {
+    const p = launchPrompt(task());
+    expect(p).toContain('add_repo');
+    expect(p).toMatch(/owner\s*=\s*dkicekeeper.*repo\s*=\s*Dalada/);
+  });
+
   it('names the repository and the task, keeps to the standard, does not merge, ends with a status line', () => {
     const p = launchPrompt(task());
     expect(p).toContain('dkicekeeper/Dalada');
