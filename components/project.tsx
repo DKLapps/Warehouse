@@ -12,6 +12,7 @@ import { stageLabel } from './format';
 import { HandOffText, useHandOff } from './hand-off';
 import { Inbox } from './overview';
 import { ProjectBody } from './projects';
+import { ReleasesSection } from './releases';
 import { Chip, EmptyRow, Page, Section, SmallButton, link } from './page';
 import { Card } from './ui/card';
 import { Skeleton } from './ui/skeleton';
@@ -54,6 +55,7 @@ export function ProjectPage() {
       )}
       {docs && <PassportCard project={docs} />}
       {board && live && <Inbox board={board} project={live.name} />}
+      {card && <ReleasesSection rows={card.releases} />}
       {report && <StandardSection report={report} project={live?.name ?? title} repos={docs?.repos ?? report.checks.map((c) => c.repo).filter((r): r is string => !!r)} />}
       {docs && <ProjectDocs projects={[docs]} project={docs} />}
       {live && live.sessions.length + live.prs.length + live.runs.length > 0 && (

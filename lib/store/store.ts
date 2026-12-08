@@ -2,6 +2,7 @@ import type { Launch } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
 import type { ClosedTask } from '@/lib/domain/week';
 import type { Review, ReviewStatus } from '@/lib/domain/feedback';
+import type { AppBuild, AppRecord, AppVersion } from '@/lib/domain/releases';
 import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
 export interface LaunchTask {
@@ -25,6 +26,7 @@ export type SourceName =
   | 'vercel_cron'
   | 'actions_schedule'
   | 'appstore_reviews'
+  | 'appstore_releases'
   | MetricSource;
 
 export type PrPatch = Partial<Pick<PullRequest, 'checks' | 'headSha' | 'mergeable' | 'sessionId'>>;
@@ -165,6 +167,17 @@ export interface Store {
   listReviews(opts?: { status?: ReviewStatus; limit?: number }): Promise<Review[]>;
   /** False when there is no such review. */
   setReviewStatus(id: string, status: ReviewStatus): Promise<boolean>;
+  /** The owner's apps as App Store Connect lists them, with the project each was matched to. */
+  saveApps(apps: AppRecord[], now: Date): Promise<void>;
+  listApps(): Promise<AppRecord[]>;
+  /**
+   * One app's newest versions and builds. A version whose state changed gets `stateSince` now; one
+   * seen for the first time too, unless this is the app's first read (then it is null: unknown).
+   */
+  saveAppReleases(app: string, versions: Omit<AppVersion, 'stateSince'>[], builds: AppBuild[], now: Date): Promise<void>;
+  listAppVersions(): Promise<AppVersion[]>;
+  /** Builds uploaded since `since`, the newest first. */
+  listAppBuilds(since: Date): Promise<AppBuild[]>;
   /** Takes this week's report, as `claimDigest` takes the morning's. */
   claimWeekly(prev: Date | null, now: Date): Promise<boolean>;
 

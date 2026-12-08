@@ -76,6 +76,23 @@ export function Week() {
             )}
           </Section>
 
+          {r.releases.length > 0 && (
+            <Section title="Выпуски">
+              <Rows>
+                {r.releases.map((x) => (
+                  <li key={x.project} data-testid="week-release" className="flex flex-col gap-1 px-4 py-3 text-sm">
+                    <span className="font-medium">{x.project}</span>
+                    {x.lines.map((l) => (
+                      <span key={l} className="text-muted-foreground">
+                        {l}
+                      </span>
+                    ))}
+                  </li>
+                ))}
+              </Rows>
+            </Section>
+          )}
+
           <Section title="Застряло">
             {r.stalled.length === 0 ? (
               <EmptyRow>Ничего не встало.</EmptyRow>

@@ -18,6 +18,7 @@ import {
 import type { DocsState, LaunchTask, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
 import type { ClosedTask } from '@/lib/domain/week';
 import type { Review, ReviewStatus } from '@/lib/domain/feedback';
+import type { AppBuild, AppRecord, AppVersion } from '@/lib/domain/releases';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
 import type { Launch, LaunchStatus, ManagerMode } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
@@ -655,6 +656,77 @@ export class PgStore implements Store {
 
   async setReviewStatus(id: string, status: ReviewStatus): Promise<boolean> {
     return (await this.sql.query('update reviews set status = $2 where id = $1 returning id', [id, status])).length > 0;
+  }
+
+  async saveApps(apps: AppRecord[], now: Date): Promise<void> {
+    for (const a of apps) {
+      await this.sql.query(
+        `insert into apps (id, name, bundle_id, project_id, seen_at) values ($1, $2, $3, $4, $5::timestamptz)
+         on conflict (id) do update set name = excluded.name, bundle_id = excluded.bundle_id,
+           project_id = excluded.project_id, seen_at = excluded.seen_at`,
+        [a.id, a.name, a.bundleId, a.projectId, ts(now)],
+      );
+    }
+  }
+
+  async listApps(): Promise<AppRecord[]> {
+    return (await this.sql.query('select * from apps order by name, id')).map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      bundleId: str(r.bundle_id),
+      projectId: str(r.project_id),
+    }));
+  }
+
+  async saveAppReleases(app: string, versions: Omit<AppVersion, 'stateSince'>[], builds: AppBuild[], now: Date): Promise<void> {
+    const known = (await this.sql.query('select 1 from app_versions where app = $1 limit 1', [app])).length > 0;
+    for (const v of versions) {
+      await this.sql.query(
+        `insert into app_versions (id, app, version, state, platform, created_at, build_number, build_uploaded_at, state_since, seen_at)
+         values ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8::timestamptz, $9::timestamptz, $10::timestamptz)
+         on conflict (id) do update set version = excluded.version, state = excluded.state, platform = excluded.platform,
+           created_at = excluded.created_at, build_number = excluded.build_number, build_uploaded_at = excluded.build_uploaded_at,
+           state_since = case when app_versions.state = excluded.state then app_versions.state_since else excluded.seen_at end,
+           seen_at = excluded.seen_at`,
+        [v.id, app, v.version, v.state, v.platform, ts(v.createdAt), v.buildNumber, ts(v.buildUploadedAt), known ? ts(now) : null, ts(now)],
+      );
+    }
+    for (const b of builds) {
+      await this.sql.query(
+        `insert into app_builds (id, app, number, version, uploaded_at, processing, expired, expires_at, seen_at)
+         values ($1, $2, $3, $4, $5::timestamptz, $6, $7, $8::timestamptz, $9::timestamptz)
+         on conflict (id) do update set number = excluded.number, version = excluded.version, uploaded_at = excluded.uploaded_at,
+           processing = excluded.processing, expired = excluded.expired, expires_at = excluded.expires_at, seen_at = excluded.seen_at`,
+        [b.id, app, b.number, b.version, ts(b.uploadedAt), b.processing, b.expired, ts(b.expiresAt), ts(now)],
+      );
+    }
+  }
+
+  async listAppVersions(): Promise<AppVersion[]> {
+    return (await this.sql.query('select * from app_versions order by app, created_at desc, id')).map((r) => ({
+      id: String(r.id),
+      app: String(r.app),
+      version: String(r.version),
+      state: String(r.state),
+      platform: str(r.platform),
+      createdAt: must(r.created_at),
+      buildNumber: str(r.build_number),
+      buildUploadedAt: date(r.build_uploaded_at),
+      stateSince: date(r.state_since),
+    }));
+  }
+
+  async listAppBuilds(since: Date): Promise<AppBuild[]> {
+    return (await this.sql.query('select * from app_builds where uploaded_at >= $1::timestamptz order by uploaded_at desc, id', [ts(since)])).map((r) => ({
+      id: String(r.id),
+      app: String(r.app),
+      number: String(r.number),
+      version: str(r.version),
+      uploadedAt: must(r.uploaded_at),
+      processing: str(r.processing),
+      expired: r.expired === true,
+      expiresAt: date(r.expires_at),
+    }));
   }
 
   async claimWeekly(prev: Date | null, now: Date): Promise<boolean> {

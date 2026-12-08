@@ -3,6 +3,8 @@ import { buildBacklogView } from '@/lib/domain/backlog';
 import { standardSummary } from '@/lib/domain/standard';
 import { watchAlerts } from '@/lib/domain/watch';
 import { reviewAlerts } from '@/lib/domain/feedback';
+import { releaseAlerts } from '@/lib/domain/releases';
+import { loadReleases } from '@/lib/api/releases';
 import { formatWeek, isWeeklyDue } from '@/lib/domain/week';
 import { loadWeek } from '@/lib/api/week';
 import { addDays, digestLines, isoDay, ownerFromDocs, summarize, trialCostAlerts } from '@/lib/domain/metrics';
@@ -68,8 +70,13 @@ export async function recompute(
   const launches = await store.listLaunches(new Date(now.getTime() - 2 * 86_400_000)).catch(() => []);
   // Right after a deploy the reviews table may not exist yet.
   const reviews = await store.listReviews({ status: 'new' }).catch(() => []);
+  const releases = releaseAlerts((await loadReleases(store, snap, now)).summaries, now);
   await store.applyItemChanges(
-    reconcileItems(before, [...computeAttention(snap, now, settings), ...alerts, ...managerAlerts(launches, now), ...watch, ...reviewAlerts(reviews)], now),
+    reconcileItems(
+      before,
+      [...computeAttention(snap, now, settings), ...alerts, ...managerAlerts(launches, now), ...watch, ...reviewAlerts(reviews), ...releases],
+      now,
+    ),
     now,
   );
 

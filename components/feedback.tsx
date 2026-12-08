@@ -68,7 +68,7 @@ export function Feedback() {
       {error && <Notice tone="error">{error}</Notice>}
       {src && !src.configured && (
         <Notice tone="info">
-          Отзывы не читаются: нет ключа App Store Connect. Положите ASC_KEY_ID, ASC_ISSUER_ID и ASC_KEY_P8 в Vercel (docs/setup.md, «Отзывы»).
+          Отзывы не читаются: нет ключа App Store Connect. Положите ASC_KEY_ID, ASC_ISSUER_ID и ASC_KEY_P8 в Vercel (docs/setup.md, «Отзывы и выпуски»).
         </Notice>
       )}
       {src?.configured && src.lastErrorAt && (!src.lastOkAt || src.lastErrorAt > src.lastOkAt) && (
