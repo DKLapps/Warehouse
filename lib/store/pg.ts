@@ -16,6 +16,7 @@ import {
   type Snapshot,
 } from '@/lib/domain/types';
 import type { DocsState, LaunchTask, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
+import type { ClosedTask } from '@/lib/domain/week';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
 import type { Launch, LaunchStatus, ManagerMode } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
@@ -148,6 +149,7 @@ const TIMESTAMP_COLUMNS = new Set([
   'notified_at',
   'resolved_at',
   'last_digest_at',
+  'last_weekly_at',
   'telegram_link_expires_at',
   'sessions_valid_after',
 ]);
@@ -206,6 +208,7 @@ function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
   if ('observedMacosLimit' in p) c.observed_macos_limit = p.observedMacosLimit;
   if ('telegramChatId' in p) c.telegram_chat_id = p.telegramChatId;
   if ('lastDigestAt' in p) c.last_digest_at = p.lastDigestAt ?? null;
+  if ('lastWeeklyAt' in p) c.last_weekly_at = p.lastWeeklyAt ?? null;
   if ('sessionsValidAfter' in p) c.sessions_valid_after = p.sessionsValidAfter ?? null;
   if ('metricsTrialCostLimit' in p) c.metrics_trial_cost_limit = p.metricsTrialCostLimit;
   if ('metricsInDigest' in p) c.metrics_in_digest = p.metricsInDigest;
@@ -324,6 +327,7 @@ export class PgStore implements Store {
       observedMacosLimit: r.observed_macos_limit === null ? null : num(r.observed_macos_limit),
       telegramChatId: str(r.telegram_chat_id),
       lastDigestAt: date(r.last_digest_at),
+      lastWeeklyAt: date(r.last_weekly_at),
       telegramLinkCode: r.telegram_link_code
         ? { code: String(r.telegram_link_code), expiresAt: must(r.telegram_link_expires_at) }
         : null,
@@ -617,6 +621,15 @@ export class PgStore implements Store {
     return rows.length > 0;
   }
 
+  async claimWeekly(prev: Date | null, now: Date): Promise<boolean> {
+    const rows = await this.sql.query(
+      `update settings set last_weekly_at = $2::timestamptz
+        where id = 1 and last_weekly_at is not distinct from $1::timestamptz returning id`,
+      [ts(prev), ts(now)],
+    );
+    return rows.length > 0;
+  }
+
   async patchSettings(patch: Partial<Settings>): Promise<void> {
     const cols = settingsColumns(patch);
     if (Object.keys(cols).length === 0) return;
@@ -852,6 +865,36 @@ export class PgStore implements Store {
       syncedAt: r.docs_synced_at == null ? null : new Date(r.docs_synced_at as string),
       standard: r.standard == null ? null : ((typeof r.standard === 'string' ? JSON.parse(r.standard) : r.standard) as RepoStandard),
     }));
+  }
+
+  async recordClosedTasks(repo: string, tasks: ClosedTask[], now: Date): Promise<void> {
+    for (const t of tasks) {
+      await this.sql.query(
+        `insert into closed_tasks (repo, id, title, status, pr, closed_at) values ($1, $2, $3, $4, $5, $6::timestamptz)
+         on conflict (repo, id) do update set title = excluded.title, status = excluded.status, pr = excluded.pr, closed_at = excluded.closed_at`,
+        [repo, t.id, t.title, t.status, t.pr, ts(now)],
+      );
+    }
+  }
+
+  async listClosedTasks(since: Date): Promise<(ClosedTask & { repo: string; closedAt: Date })[]> {
+    const rows = await this.sql.query('select * from closed_tasks where closed_at >= $1::timestamptz order by closed_at, repo, id', [ts(since)]);
+    return rows.map((r) => ({
+      repo: String(r.repo),
+      id: String(r.id),
+      title: str(r.title),
+      status: str(r.status),
+      pr: r.pr == null ? null : num(r.pr),
+      closedAt: must(r.closed_at),
+    }));
+  }
+
+  async listMergedPrs(since: Date): Promise<PullRequest[]> {
+    const rows = await this.sql.query(
+      `select * from pull_requests where state = 'merged' and updated_at >= $1::timestamptz order by updated_at, repo, number`,
+      [ts(since)],
+    );
+    return rows.map(toPr);
   }
 
   async saveRepoStandard(repo: string, standard: RepoStandard): Promise<void> {

@@ -1,5 +1,6 @@
 import type { Launch } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
+import type { ClosedTask } from '@/lib/domain/week';
 import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
 export interface LaunchTask {
@@ -151,6 +152,13 @@ export interface Store {
   markDocsDirty(repo: string, dirty?: boolean): Promise<void>;
   listDocsState(): Promise<DocsState[]>;
   saveRepoStandard(repo: string, standard: RepoStandard): Promise<void>;
+  /** Tasks that left docs/backlog/ for the archive, recorded when the sync sees them go. */
+  recordClosedTasks(repo: string, tasks: ClosedTask[], now: Date): Promise<void>;
+  listClosedTasks(since: Date): Promise<(ClosedTask & { repo: string; closedAt: Date })[]>;
+  /** PRs merged since `since` (a merged PR's last update is its merge). */
+  listMergedPrs(since: Date): Promise<PullRequest[]>;
+  /** Takes this week's report, as `claimDigest` takes the morning's. */
+  claimWeekly(prev: Date | null, now: Date): Promise<boolean>;
 
   touchSource(source: SourceName, at: Date, ok: boolean, note?: string | null): Promise<void>;
   /** Writes days of metrics; a day already stored for the same app, source and metric is replaced. */

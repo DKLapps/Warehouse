@@ -2,6 +2,8 @@ import { computeAttention, managerAlerts, metricsAlerts } from '@/lib/domain/att
 import { buildBacklogView } from '@/lib/domain/backlog';
 import { standardSummary } from '@/lib/domain/standard';
 import { watchAlerts } from '@/lib/domain/watch';
+import { formatWeek, isWeeklyDue } from '@/lib/domain/week';
+import { loadWeek } from '@/lib/api/week';
 import { addDays, digestLines, isoDay, ownerFromDocs, summarize, trialCostAlerts } from '@/lib/domain/metrics';
 import { reconcileItems } from '@/lib/domain/items';
 import { isDigestDue, planNotifications, type DigestSection } from '@/lib/domain/notify';
@@ -137,6 +139,17 @@ export async function recompute(
   }
 
   if (plan.digestDue && digestDelivered) await store.patchSettings({ lastDigestAt: now });
+
+  // Friday evening: the week in one message. Taken first, given back if Telegram refuses it.
+  if (isWeeklyDue(now, settings) && (await store.claimWeekly(settings.lastWeeklyAt, now).catch(() => false))) {
+    try {
+      await notifier.send(chatId, formatWeek(await loadWeek(store, now), baseUrl));
+      result.sent++;
+    } catch {
+      await store.patchSettings({ lastWeeklyAt: settings.lastWeeklyAt }).catch(() => {});
+      result.failed++;
+    }
+  }
   return result;
 }
 

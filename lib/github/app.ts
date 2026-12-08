@@ -2,6 +2,7 @@ import { createSign } from 'node:crypto';
 import { registerRepo, saveJob, savePr, saveRun } from '@/lib/ingest/github';
 import { docKindOf, parseDoc, type ProjectDoc } from '@/lib/domain/docs';
 import { STANDARD_REPO, blockState, pickRuns, type RepoStandard } from '@/lib/domain/standard';
+import type { ClosedTask } from '@/lib/domain/week';
 import type { DocsState, Store } from '@/lib/store/store';
 
 const API = 'https://api.github.com';
@@ -246,6 +247,18 @@ export function createGithubApp(config: {
         const doc = parseDoc(repo, path, entry.sha, text);
         if (doc) docs.push(doc);
       }
+      // A task that left docs/backlog/ for the archive is closed: its archived copy says how.
+      const still = new Set(docs.map((d) => d.path));
+      const closed: ClosedTask[] = [];
+      for (const gone of before.filter((d) => d.kind === 'task' && !still.has(d.path))) {
+        const copy = tree.tree.find((e) => e.type === 'blob' && e.path === `archive/backlog/${gone.id}.md`);
+        if (!copy) continue;
+        const blob = await call<{ content: string; encoding: string }>('GET', `/repos/${repo}/git/blobs/${copy.sha}`, token);
+        const archived = parseDoc(repo, gone.path, copy.sha, Buffer.from(blob.content, blob.encoding === 'base64' ? 'base64' : 'utf8').toString('utf8'));
+        const pr = archived?.fields.pr;
+        closed.push({ id: gone.id, title: archived?.title ?? gone.title, status: archived?.status ?? null, pr: typeof pr === 'number' ? pr : null });
+      }
+      if (closed.length > 0) await store.recordClosedTasks(repo, closed, now);
     }
     await store.replaceRepoDocs(repo, docs, docsSha, now);
     return { changed: true, audit };

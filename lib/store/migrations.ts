@@ -247,6 +247,20 @@ alter table repos add column standard jsonb;
 update repos set docs_tree_sha = null
 `;
 
+const WEEK = `
+create table closed_tasks (
+  repo text not null,
+  id text not null,
+  title text,
+  status text,
+  pr integer,
+  closed_at timestamptz not null,
+  primary key (repo, id)
+);
+create index closed_tasks_closed_at on closed_tasks (closed_at);
+alter table settings add column last_weekly_at timestamptz
+`;
+
 const MANAGER = `
 create table manager_launches (
   id text primary key default gen_random_uuid()::text,
@@ -280,6 +294,7 @@ export const MIGRATIONS: Migration[] = [
   { name: '0006_metrics', sql: METRICS },
   { name: '0007_manager', sql: MANAGER },
   { name: '0008_repo_standard', sql: REPO_STANDARD },
+  { name: '0009_week', sql: WEEK },
 ];
 
 const TAG = '$wh_migration$';
