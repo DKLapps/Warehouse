@@ -7,7 +7,7 @@ created: 2026-11-26
 updated: 2026-12-08
 plan: plans/2026-12-08-feedback-design.md
 branch: claude/wizardly-ptolemy-l81oa3
-pr: 30
+pr: 29
 ---
 # Подсистема 6: обратная связь
 
