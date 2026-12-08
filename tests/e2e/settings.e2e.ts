@@ -89,10 +89,11 @@ it('metrics: the trial limit, the digest switch and a RevenueCat project post th
   ]);
 });
 
-it('manager: the mode and limits post as numbers', async () => {
+it('manager: proposes or is off, and the limit posts as a number', async () => {
   const { page, posts } = await open();
-  await page.getByLabel(/Режим/).selectOption('auto');
-  await page.getByLabel('Запусков в сутки, не больше').fill('3');
+  expect(await page.getByLabel(/Режим/).locator('option').allTextContents()).toEqual(['Предлагает', 'Выключен']);
+  await page.getByLabel(/Режим/).selectOption('off');
+  await page.getByLabel('Предлагать задач, не больше').fill('3');
   await page.getByRole('button', { name: 'Сохранить' }).nth(1).click();
-  await expect.poll(() => posts).toEqual([{ action: 'update', settings: { managerMode: 'auto', managerDailyLimit: 3, managerConcurrentLimit: 2 } }]);
+  await expect.poll(() => posts).toEqual([{ action: 'update', settings: { managerMode: 'off', managerDailyLimit: 3, managerConcurrentLimit: 2 } }]);
 });

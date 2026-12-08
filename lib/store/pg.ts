@@ -532,6 +532,23 @@ export class PgStore implements Store {
     return rows.length > 0 ? 'ok' : 'taken';
   }
 
+  async startByOwner(t: LaunchTask, now: Date): Promise<'ok' | 'taken'> {
+    await this.expireStaleClaims(now);
+    const approved = await this.sql.query(
+      `update manager_launches set status = 'started', started_at = $3::timestamptz
+        where repo = $1 and task_id = $2 and status = 'approved' returning id`,
+      [t.repo, t.taskId, ts(now)],
+    );
+    if (approved.length > 0) return 'ok';
+    const rows = await this.sql.query(
+      `insert into manager_launches (repo, task_id, title, project_id, status, created_at, started_at)
+       values ($1, $2, $3, $4, 'started', $5::timestamptz, $5::timestamptz)
+       on conflict (repo, task_id) where ${LIVE} do nothing returning id`,
+      [t.repo, t.taskId, t.title, t.projectId, ts(now)],
+    );
+    return rows.length > 0 ? 'ok' : 'taken';
+  }
+
   async dismissLaunch(t: LaunchTask, now: Date): Promise<void> {
     await this.sql.query(
       `insert into manager_launches (repo, task_id, title, project_id, status, created_at)

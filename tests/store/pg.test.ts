@@ -428,6 +428,15 @@ describe('manager launches', () => {
     expect((await store.listLaunches(minutesAgo(200))).map((l) => l.status).sort()).toEqual(['approved', 'failed']);
   });
 
+  it('the owner starts a task: a started launch with no session, once; an approved one becomes it', async () => {
+    expect(await store.startByOwner(t('2026-11-26-a'), NOW)).toBe('ok');
+    expect(await store.startByOwner(t('2026-11-26-a'), NOW)).toBe('taken');
+    expect((await store.listLaunches(minutesAgo(60)))[0]).toMatchObject({ status: 'started', sessionId: null, claimedAt: null, startedAt: NOW });
+    await store.approveLaunch(t('2026-11-26-b'), NOW);
+    expect(await store.startByOwner(t('2026-11-26-b'), NOW)).toBe('ok');
+    expect((await store.listLaunches(minutesAgo(60))).filter((l) => l.taskId === '2026-11-26-b').map((l) => l.status)).toEqual(['started']);
+  });
+
   it('putting a task off is remembered', async () => {
     await store.dismissLaunch(t(), NOW);
     expect((await store.listLaunches(minutesAgo(60)))[0]).toMatchObject({ status: 'dismissed' });
