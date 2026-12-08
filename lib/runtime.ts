@@ -1,6 +1,7 @@
 import { tickIfDue, type TickDeps } from '@/lib/api/tick';
 import { githubApp } from '@/lib/github/app';
 import { metricClients } from '@/lib/metrics/collect';
+import { reviewsFromEnv } from '@/lib/metrics/reviews';
 import { recompute, type Notifier, type RecomputeResult } from '@/lib/recompute';
 import { getSql, getStore } from '@/lib/store/db';
 import { migrate } from '@/lib/store/migrations';
@@ -42,6 +43,7 @@ export function tickDeps(now: Date = new Date()): Omit<TickDeps, 'token'> {
     github: githubApp(),
     recompute: () => runRecompute(now),
     metrics: metricClients(),
+    reviews: reviewsFromEnv(),
     migrate: async () => {
       if (migrated) return [];
       const applied = await migrate(getSql());

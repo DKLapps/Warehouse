@@ -62,6 +62,18 @@ describe('recompute', () => {
     expect(item).toMatchObject({ key: 'watch:pr:o/r#7', kind: 'pr_stalled', level: 'note', status: 'open' });
   });
 
+  it('a new one-star review is a note until the owner reads it', async () => {
+    await store.saveReviews(
+      [{ id: 'rv', app: '1', projectId: null, rating: 1, title: 'Вылетает', body: '', nickname: null, territory: null, createdAt: minutesAgo(60), status: 'new' }],
+      NOW,
+    );
+    await go();
+    expect((await store.loadItems()).find((i) => i.key === 'review:rv')).toMatchObject({ kind: 'review_low', level: 'note', text: 'отзыв 1★: Вылетает' });
+    await store.setReviewStatus('rv', 'read');
+    await go(minutesFromNow(1));
+    expect((await store.loadItems()).some((i) => i.key === 'review:rv')).toBe(false);
+  });
+
   it('running again with nothing changed sends nothing', async () => {
     await store.upsertSession(asking());
     await go();

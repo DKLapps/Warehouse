@@ -30,7 +30,7 @@ pnpm build
 - Никаких секретов в репозитории (он публичный): только имена переменных в `.env.example`.
 - Сборка и тесты только на `ubuntu-latest`; ни одного задания на macOS.
 - Без входа владельца не отдаётся ничего. Данные отдают только `/api/board`, `/api/backlog`,
-  `/api/settings`, `/api/guides`, `/api/metrics`, `/api/week` и действия, каждый после проверки cookie. Открыты только `/login`, `/auth/*` и приёмники
+  `/api/settings`, `/api/guides`, `/api/metrics`, `/api/week`, `/api/feedback` и действия, каждый после проверки cookie. Открыты только `/login`, `/auth/*` и приёмники
   (`/api/github/webhook`, `/api/report/*`, `/api/telegram/webhook`, `/api/cron/tick`,
   `/api/manager/claim`, `/api/manager/started`), каждый со своей проверкой подписи или токена.
 - Менеджер (`lib/domain/manager.ts`, `docs/manager.md`): сервис решает, какие готовые задачи
@@ -73,6 +73,9 @@ pnpm build
   Telegram по пятницам с 18:00 (`settings.last_weekly_at`). Закрытые задачи — те, что ушли из
   `docs/backlog/` в `docs/archive/backlog/`: `syncDocs` записывает их в `closed_tasks` со статусом и
   PR архивной копии; удалённая без копии задача закрытой не считается.
+- Обратная связь (`lib/domain/feedback.ts`, сбор `lib/metrics/reviews.ts`): тик раз в 6 часов
+  читает отзывы App Store приложений из паспортов ключом `ASC_*` (`docs/setup.md`, «Отзывы») в
+  таблицу `reviews`; новый отзыв на 1–2 звезды — заметка `review_low`. В ответе тика только статус.
 - Гайдлайны — `standard/guides/`: общие правила всех проектов с номерами (формат в их
   `README.md`), сайт показывает их в разделе «Гайдлайны» (`/api/guides`, разбор
   `lib/domain/guides.ts`). Блок `standard/agents.md` собирает из разделов «Коротко для агента»

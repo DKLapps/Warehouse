@@ -1,6 +1,7 @@
 import type { Launch } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
 import type { ClosedTask } from '@/lib/domain/week';
+import type { Review, ReviewStatus } from '@/lib/domain/feedback';
 import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
 export interface LaunchTask {
@@ -23,6 +24,7 @@ export type SourceName =
   | 'docs_sync'
   | 'vercel_cron'
   | 'actions_schedule'
+  | 'appstore_reviews'
   | MetricSource;
 
 export type PrPatch = Partial<Pick<PullRequest, 'checks' | 'headSha' | 'mergeable' | 'sessionId'>>;
@@ -157,6 +159,12 @@ export interface Store {
   listClosedTasks(since: Date): Promise<(ClosedTask & { repo: string; closedAt: Date })[]>;
   /** PRs merged since `since` (a merged PR's last update is its merge). */
   listMergedPrs(since: Date): Promise<PullRequest[]>;
+  /** Adds the reviews it has not seen and refreshes the others; the owner's status stays. */
+  saveReviews(reviews: Review[], now: Date): Promise<void>;
+  /** The newest reviews first; `status` narrows them. */
+  listReviews(opts?: { status?: ReviewStatus; limit?: number }): Promise<Review[]>;
+  /** False when there is no such review. */
+  setReviewStatus(id: string, status: ReviewStatus): Promise<boolean>;
   /** Takes this week's report, as `claimDigest` takes the morning's. */
   claimWeekly(prev: Date | null, now: Date): Promise<boolean>;
 
