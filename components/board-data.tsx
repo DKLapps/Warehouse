@@ -61,7 +61,8 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     alive.current = true;
     const first = setTimeout(load, 0);
-    const poll = setInterval(load, POLL_MS);
+    // A hidden tab does not poll: it catches up when it is shown again.
+    const poll = setInterval(() => document.visibilityState === 'visible' && load(), POLL_MS);
     const clock = setInterval(() => setNow(new Date()), 5000);
     const onVisible = () => document.visibilityState === 'visible' && load();
     document.addEventListener('visibilitychange', onVisible);

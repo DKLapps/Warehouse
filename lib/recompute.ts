@@ -39,7 +39,7 @@ export async function recompute(
   let numbers: string[] = [];
   let alerts: ReturnType<typeof metricsAlerts> = [];
   try {
-    const [rows, docs] = await Promise.all([store.loadMetricDays(addDays(isoDay(now), -15)), store.listDocs()]);
+    const [rows, docs] = await Promise.all([store.loadMetricDays(addDays(isoDay(now), -15)), store.listDocs({ bodies: false })]);
     const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects);
     alerts = metricsAlerts(trialCostAlerts(summarize(rows, owner, 7, now), settings.metricsTrialCostLimit), settings.metricsTrialCostLimit, now);
     if (settings.metricsInDigest) numbers = digestLines(rows, owner, now);

@@ -41,6 +41,12 @@ describe('project documents in the store', () => {
     expect(await store.listDocsState()).toEqual([{ repo: REPO, defaultBranch: 'main', treeSha: 'tree1', dirty: false, syncedAt: NOW }]);
   });
 
+  it('lists them without their text when only the headers are needed', async () => {
+    await store.replaceRepoDocs(REPO, [doc({ body: 'Зачем: длинный текст.' })], 'tree1', NOW);
+    expect(await store.listDocs({ bodies: false })).toEqual([doc({ body: '' })]);
+    expect((await store.listDocs())[0]!.body).toBe('Зачем: длинный текст.');
+  });
+
   it('replaces the whole set: changed files change, gone files go', async () => {
     await store.replaceRepoDocs(REPO, [doc(), doc({ path: 'docs/backlog/2026-11-26-old.md', id: '2026-11-26-old' })], 'tree1', minutesAgo(5));
     await store.replaceRepoDocs(REPO, [doc({ status: 'ready', title: 'Новое имя', blobSha: 'bbb' })], 'tree2', NOW);
