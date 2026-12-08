@@ -6,7 +6,7 @@ size: s
 created: 2026-12-08
 updated: 2026-12-08
 branch: claude/wizardly-ptolemy-l81oa3
-pr: 0
+pr: 20
 ---
 # Трафик базы: 80% месячного лимита Neon за неделю
 
