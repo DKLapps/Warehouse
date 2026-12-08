@@ -8,6 +8,11 @@ export interface TickDeps {
   store: Store;
   now: Date;
   token: string;
+  /**
+   * Which scheduled clock this caller is. Recorded as a source once it is let in, so the settings
+   * page shows whether each clock actually arrives with its secret.
+   */
+  clock?: 'vercel_cron' | 'actions_schedule';
   github: GithubApp | null;
   recompute: () => Promise<RecomputeResult>;
   /** Brings the database schema up to date; returns the migrations it applied. */
@@ -30,7 +35,9 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  */
 export async function handleTick(req: Request, deps: TickDeps): Promise<Response> {
   if (!verifyBearer(req, deps.token)) return new Response(null, { status: 401 });
-  return runTick(deps);
+  const res = await runTick(deps);
+  if (deps.clock) await deps.store.touchSource(deps.clock, deps.now, true).catch(() => {});
+  return res;
 }
 
 const HEARTBEAT_EVERY_MS = 60_000;

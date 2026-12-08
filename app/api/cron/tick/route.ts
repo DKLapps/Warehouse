@@ -6,7 +6,7 @@ export const maxDuration = 60;
 
 /** The GitHub Actions schedule (.github/workflows/tick.yml) calls this with CRON_TOKEN. */
 export async function POST(req: Request): Promise<Response> {
-  return handleTick(req, { ...tickDeps(), token: process.env.CRON_TOKEN ?? '' });
+  return handleTick(req, { ...tickDeps(), token: process.env.CRON_TOKEN ?? '', clock: 'actions_schedule' });
 }
 
 /**
@@ -14,5 +14,5 @@ export async function POST(req: Request): Promise<Response> {
  * clock, but it guarantees the morning digest on a day when nothing else happens.
  */
 export async function GET(req: Request): Promise<Response> {
-  return handleTick(req, { ...tickDeps(), token: process.env.CRON_SECRET ?? '' });
+  return handleTick(req, { ...tickDeps(), token: process.env.CRON_SECRET ?? '', clock: 'vercel_cron' });
 }

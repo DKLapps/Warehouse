@@ -19,6 +19,8 @@ export type SourceName =
   | 'reconcile'
   | 'heartbeat'
   | 'docs_sync'
+  | 'vercel_cron'
+  | 'actions_schedule'
   | MetricSource;
 
 export type PrPatch = Partial<Pick<PullRequest, 'checks' | 'headSha' | 'mergeable' | 'sessionId'>>;
