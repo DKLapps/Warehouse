@@ -38,6 +38,8 @@ export interface WeekInput {
   standard: StandardSummary | null;
   /** The products over the last seven days against the seven before; null without metrics. */
   metrics: ProductMetrics[] | null;
+  /** Each project's releases of the week (`weekReleaseLines`); empty without App Store Connect. */
+  releases?: Record<string, string[]>;
 }
 
 export interface WeekProject {
@@ -59,6 +61,8 @@ export interface WeekReport {
   waiting: { project: string; text: string; days: number; url: string | null }[];
   standard: { ok: number; issues: { project: string; issues: number }[]; lastAudit: string | null } | null;
   metrics: string[];
+  /** What reached the App Store, went to Apple, came back, and the TestFlight builds, by project. */
+  releases: { project: string; lines: string[] }[];
 }
 
 const WAITING_LIMIT = 5;
@@ -147,6 +151,10 @@ export function weeklyReport(input: WeekInput, now: Date): WeekReport {
     waiting,
     standard,
     metrics: input.metrics ? weekMetricLines(input.metrics) : [],
+    releases: input.projects.flatMap((p) => {
+      const lines = input.releases?.[p.id] ?? [];
+      return lines.length > 0 ? [{ project: p.name, lines }] : [];
+    }),
   };
 }
 
@@ -220,6 +228,7 @@ export function formatWeek(r: WeekReport, baseUrl: string): string {
       return `<b>${esc(p.name)}</b> (${what}): ${cut(titles.join('; '))}`;
     }),
   );
+  list('Выпуски', r.releases.map((x) => `<b>${esc(x.project)}</b>: ${cut(x.lines.join('; '))}`));
   list('Застряло', r.stalled.map((s) => `<b>${esc(s.project)}</b> · ${cut(s.text)} · ${s.days} дн`));
   list('Дольше всего ждёт вас', r.waiting.map((w) => `<b>${esc(w.project)}</b> · ${cut(w.text)} · ${w.days} дн`));
   if (r.standard) {

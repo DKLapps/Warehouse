@@ -65,6 +65,20 @@ BOARD.macBuilds = {
   })),
 };
 
+/** Platina is not in the App Store yet: its 1.0 came back from Apple, testers have a build. */
+BOARD.releases = {
+  'p-platina': [
+    {
+      app: 'Platina',
+      live: null,
+      pending: { version: '1.0', label: 'отклонена', tone: 'rejected', days: 2 },
+      build: { name: '1.0 (57)', days: 3, expiresInDays: 5 },
+      prsSinceLive: null,
+      prsSinceBuild: 4,
+    },
+  ],
+};
+
 export const EMPTY_BOARD: BoardResponse = {
   generatedAt: new Date().toISOString(),
   snoozed: 0,

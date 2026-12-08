@@ -2,6 +2,7 @@ import type { BacklogSummary, TaskRow } from './backlog';
 import type { ItemKind } from './attention';
 import type { AttentionRow, BoardView, ProjectView } from './board';
 import type { MacHistory } from './mac-history';
+import type { ReleaseRow } from './releases';
 import type { StandardSummary } from './standard';
 
 /**
@@ -10,7 +11,13 @@ import type { StandardSummary } from './standard';
  * top, and a card per project.
  */
 
-export type BoardResponse = BoardView & { backlog?: BacklogSummary; macBuilds?: MacHistory; standard?: StandardSummary };
+export type BoardResponse = BoardView & {
+  backlog?: BacklogSummary;
+  macBuilds?: MacHistory;
+  standard?: StandardSummary;
+  /** Each project's apps: App Store, Apple's review, TestFlight. */
+  releases?: Record<string, ReleaseRow[]>;
+};
 
 export type InboxTab = 'sessions' | 'prs' | 'tasks';
 
@@ -47,6 +54,11 @@ export const KIND_LABEL: Record<ItemKind, string> = {
   audit_due: 'аудит',
   standard_issues: 'стандарт',
   review_low: 'отзыв',
+  release_rejected: 'отклонено Apple',
+  release_waiting: 'выпуск',
+  testflight_expiring: 'TestFlight',
+  release_behind: 'не в TestFlight',
+  build_unsent: 'не отправлено',
 };
 
 const TASK_KINDS = new Set<ItemKind>(['task_stalled', 'audit_due', 'standard_issues', 'review_low']);
@@ -148,6 +160,8 @@ export interface ProjectCard {
   lastActivityMin: number | null;
   /** How the project keeps to the standard; null for sessions without a project. */
   standard: { state: 'ok' | 'issues' | 'unknown'; issues: number } | null;
+  /** The project's apps in the App Store and TestFlight; empty for a project with none. */
+  releases: ReleaseRow[];
 }
 
 export function projectCards(board: BoardResponse): ProjectCard[] {
@@ -181,6 +195,7 @@ export function projectCards(board: BoardResponse): ProjectCard[] {
         const r = p.id ? board.standard?.byProject[p.id] : undefined;
         return r ? { state: r.state, issues: r.issues } : null;
       })(),
+      releases: (p.id ? board.releases?.[p.id] : undefined) ?? [],
     };
   });
 }

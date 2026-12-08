@@ -1,6 +1,7 @@
 import { verifyBearer } from '@/lib/auth/bearer';
 import type { GithubApp } from '@/lib/github/app';
 import { collectMetrics, type MetricClients } from '@/lib/metrics/collect';
+import { collectReleases, type ReleasesClient } from '@/lib/metrics/releases';
 import { collectReviews, type FetchReviews } from '@/lib/metrics/reviews';
 import type { RecomputeResult } from '@/lib/recompute';
 import type { Store } from '@/lib/store/store';
@@ -22,6 +23,8 @@ export interface TickDeps {
   metrics?: MetricClients;
   /** App Store reviews, when the App Store Connect key is set; absent, reviews are not read. */
   reviews?: FetchReviews;
+  /** App Store versions and TestFlight builds, with the same key; absent, releases are not read. */
+  releases?: ReleasesClient;
 }
 
 const MINUTE = 60_000;
@@ -70,6 +73,7 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
     recompute: RecomputeResult | string;
     metrics: Record<string, string> | string;
     reviews?: string;
+    releases?: string;
   } = {
     resync: 'skipped',
     recompute: 'not run',
@@ -143,6 +147,16 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
     } catch (err) {
       out.reviews = message(err);
       await store.touchSource('appstore_reviews', now, false, out.reviews.slice(0, 300)).catch(() => {});
+    }
+  }
+
+  // App Store versions and TestFlight builds: every 30 minutes, a status only in the answer.
+  if (deps.releases) {
+    try {
+      out.releases = await collectReleases(store, now, deps.releases);
+    } catch (err) {
+      out.releases = message(err);
+      await store.touchSource('appstore_releases', now, false, out.releases.slice(0, 300)).catch(() => {});
     }
   }
 

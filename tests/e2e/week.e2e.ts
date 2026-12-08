@@ -28,6 +28,7 @@ const WEEK: WeekReport = {
   waiting: [{ project: 'Baja.kz', text: 'PR #13 и #14 — решения по расхождениям в админке', days: 13, url: null }],
   standard: { ok: 4, issues: [{ project: 'Dalada', issues: 1 }], lastAudit: '2026-11-20' },
   metrics: ['Tenra: 84 установки (+12 %), 6 пробных (−14 %), выручка $41,20 (+5 %)'],
+  releases: [{ project: 'Tenra', lines: ['вышла в App Store: Tenra 1.5', 'TestFlight: 2 сборки, последняя 1.6 (46)'] }],
 };
 
 let browser: Browser;
@@ -77,6 +78,7 @@ describe('week', () => {
     expect(text).toContain('13 дн');
     expect(text).toContain('Dalada: 1 замечание');
     expect(text).toContain('выручка $41,20');
+    expect(await page.getByTestId('week-release').innerText()).toContain('вышла в App Store: Tenra 1.5');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/week-${name}.png`, fullPage: true });
   });
