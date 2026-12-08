@@ -30,6 +30,18 @@ export function isStale(run: Run, all: Run[]): boolean {
   );
 }
 
+/**
+ * What makes two jobs "the same job" for the duration estimate: the repository and the name, with
+ * version numbers and unexpanded `${{ … }}` expressions left out. A job named after the version it
+ * builds («Build and commit DesignKit 8.22.0») would otherwise start a fresh history every release.
+ */
+export function historyKey(repo: string, name: string): string {
+  const kind = name
+    .replace(/\$\{\{.*?\}\}/g, '#')
+    .replace(/\bv?\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.-]+)?/g, '#');
+  return `${repo}\n${kind}`;
+}
+
 /** Median duration of the most recent successful jobs, in minutes. */
 export function medianDurationMin(history: Job[]): number | null {
   const durations = history
@@ -120,9 +132,9 @@ export function estimateQueue(
 
   const estimates = new Map<string, number | null>();
   const estimateFor = (j: Job): number | null => {
-    const key = `${j.repo}\n${j.name}`;
+    const key = historyKey(j.repo, j.name);
     if (!estimates.has(key)) {
-      estimates.set(key, medianDurationMin(input.history.filter((h) => h.repo === j.repo && h.name === j.name)));
+      estimates.set(key, medianDurationMin(input.history.filter((h) => historyKey(h.repo, h.name) === key)));
     }
     return estimates.get(key) ?? null;
   };

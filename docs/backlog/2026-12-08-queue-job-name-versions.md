@@ -1,10 +1,11 @@
 ---
-status: ready
+status: in-progress
 type: bug
 priority: 3
 size: s
 created: 2026-12-08
 updated: 2026-12-08
+branch: claude/determined-darwin-3rjqlq
 ---
 # Оценка очереди macOS: задания с версией в имени остаются без оценки
 

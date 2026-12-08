@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateQueue, isMacJob, isStale, medianDurationMin, observeLimit } from '@/lib/domain/queue';
+import { estimateQueue, historyKey, isMacJob, isStale, medianDurationMin, observeLimit } from '@/lib/domain/queue';
 import { DEFAULT_SETTINGS, type Job, type Run } from '@/lib/domain/types';
 import { NOW, job, minutesAgo, run, session } from '../helpers/factories';
 
@@ -252,6 +252,17 @@ describe('estimateQueue', () => {
     expect(view.rows[0]?.estimateMin).toBe(12);
   });
 
+  it('shares one history between names that differ only by a version or an unexpanded expression', () => {
+    const a = active('in_progress', { runningFor: 5, run: { repo: 'o/dalada' }, job: { name: 'Build and commit DesignKit 8.24.0' } });
+    const hist = [
+      ...history,
+      past(12, 300, { repo: 'o/dalada', name: 'Build and commit DesignKit 8.22.0' }),
+      past(14, 200, { repo: 'o/dalada', name: 'Build and commit DesignKit 8.23.0' }),
+    ];
+    const view = estimateQueue({ runs: [a.run], jobs: [a.job], history: hist, sessions: [] }, NOW, CFG2);
+    expect(view.rows[0]?.estimateMin).toBe(13);
+  });
+
   it('excludes linux jobs from rows and counts', () => {
     const linux = active('in_progress', { job: { labels: ['ubuntu-latest'] } });
     const view = estimateQueue({ runs: [linux.run], jobs: [linux.job], history, sessions: [] }, NOW, CFG2);
@@ -285,5 +296,21 @@ describe('estimateQueue', () => {
     const q = active('queued');
     const view = estimateQueue({ runs: [q.run], jobs: [q.job], history, sessions: [s] }, NOW, CFG2);
     expect(view.rows[0]).toMatchObject({ origin: 'push', sessionId: null });
+  });
+});
+
+describe('historyKey', () => {
+  it('drops version numbers and unexpanded expressions from the job name', () => {
+    expect(historyKey('o/r', 'Build and commit DesignKit 8.22.0')).toBe(historyKey('o/r', 'Build and commit DesignKit 8.23.0'));
+    expect(historyKey('o/r', 'Build and commit DesignKit v8.22.3-beta.1')).toBe(historyKey('o/r', 'Build and commit DesignKit 8.22.0'));
+    expect(historyKey('o/r', 'Build and commit DesignKit ${{ needs.check.outputs.latest }}')).toBe(
+      historyKey('o/r', 'Build and commit DesignKit 8.22.0'),
+    );
+  });
+
+  it('keeps everything else apart', () => {
+    expect(historyKey('o/r', 'Package on Xcode 27')).not.toBe(historyKey('o/r', 'Package on Xcode 26'));
+    expect(historyKey('o/r', 'Snapshot tests')).not.toBe(historyKey('o/r', 'Package + Gallery'));
+    expect(historyKey('o/a', 'ios')).not.toBe(historyKey('o/b', 'ios'));
   });
 });
