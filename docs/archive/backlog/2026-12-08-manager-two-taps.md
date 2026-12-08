@@ -6,7 +6,7 @@ size: m
 created: 2026-12-08
 updated: 2026-12-08
 branch: claude/wizardly-ptolemy-l81oa3
-pr: 0
+pr: 19
 ---
 # Менеджер: запуск в два касания
 
