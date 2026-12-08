@@ -193,6 +193,12 @@ describe('source warnings', () => {
     expect(view({}, [], sources).warnings).toEqual(['Хук сессий: сессий обновилось без отчёта хука: 2']);
   });
 
+  it('warns when the Vercel cron, once seen, has not come for over a day', () => {
+    const at = (minutes: number) => [...healthy, { source: 'vercel_cron' as const, lastOkAt: minutesAgo(minutes), lastErrorAt: null, note: null }];
+    expect(view({}, [], at(23 * 60)).warnings).toEqual([]);
+    expect(view({}, [], at(25 * 60)).warnings).toEqual(['Cron Vercel не приходил больше суток — утренняя сводка держится только на пульсе']);
+  });
+
   it('treats GitHub that never synced as late', () => {
     expect(view({}, [], []).warnings).toEqual([
       'GitHub не сверялся больше часа — данные о PR и сборках могут быть устаревшими',

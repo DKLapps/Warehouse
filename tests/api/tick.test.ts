@@ -66,6 +66,16 @@ describe('tick', () => {
     expect(log).toEqual([]);
   });
 
+  it('records which clock called it, once it is let in', async () => {
+    await tick({ clock: 'vercel_cron' }, post('Bearer nope'));
+    expect((await store.getSources()).find((s) => s.source === 'vercel_cron')).toBeUndefined();
+    await tick({ clock: 'vercel_cron' });
+    await tick({ clock: 'actions_schedule', now: minutesAgo(-5) });
+    const sources = await store.getSources();
+    expect(sources.find((s) => s.source === 'vercel_cron')).toMatchObject({ lastOkAt: NOW, lastErrorAt: null });
+    expect(sources.find((s) => s.source === 'actions_schedule')).toMatchObject({ lastOkAt: minutesAgo(-5) });
+  });
+
   it('applies pending migrations first and reports them', async () => {
     migrations = ['0001_schema', '0002_seed_projects'];
     expect(await (await tick()).json()).toMatchObject({ migrated: ['0001_schema', '0002_seed_projects'], resync: 'ok' });

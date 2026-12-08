@@ -245,5 +245,10 @@ function sourceWarnings(sources: SourceReading[], now: Date): string[] {
   // The hourly session reconcile is optional (a scheduled Claude session cannot list sessions,
   // so it is not set up today). Its lateness is news only where it has run before.
   if (by.get('reconcile')?.lastOkAt && lateBy('reconcile', 120)) out.push('Сверка сессий не приходила больше двух часов');
+  // Vercel's cron (twice a day) guarantees the morning digest; like the reconcile, it is news only
+  // where it has arrived before.
+  if (by.get('vercel_cron')?.lastOkAt && lateBy('vercel_cron', 24 * 60)) {
+    out.push('Cron Vercel не приходил больше суток — утренняя сводка держится только на пульсе');
+  }
   return out;
 }

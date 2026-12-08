@@ -33,6 +33,8 @@ const SOURCES: Record<string, string> = {
   github_resync: 'Сверка с GitHub',
   session_hook: 'Отчёты сессий (хук)',
   reconcile: 'Сверка списка сессий',
+  actions_schedule: 'Расписание GitHub Actions',
+  vercel_cron: 'Cron Vercel (сводка)',
 };
 
 const BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? '';
