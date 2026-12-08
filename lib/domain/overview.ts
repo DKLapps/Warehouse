@@ -46,9 +46,10 @@ export const KIND_LABEL: Record<ItemKind, string> = {
   pr_stalled: 'PR стоит',
   audit_due: 'аудит',
   standard_issues: 'стандарт',
+  review_low: 'отзыв',
 };
 
-const TASK_KINDS = new Set<ItemKind>(['task_stalled', 'audit_due', 'standard_issues']);
+const TASK_KINDS = new Set<ItemKind>(['task_stalled', 'audit_due', 'standard_issues', 'review_low']);
 const tabOf = (kind: ItemKind): InboxTab => (kind.startsWith('session_') ? 'sessions' : TASK_KINDS.has(kind) ? 'tasks' : 'prs');
 
 /** Whole days from a task's `updated` day to today's (UTC) date; null without a readable day. */
@@ -133,6 +134,8 @@ export interface ProjectCard {
   id: string | null;
   name: string;
   stage: string | null;
+  /** The milestone from the passport (`next:`). */
+  next: { title: string; date: string | null } | null;
   /** What waits for the owner here: requests from sessions and broken CI, by the board's items. */
   requests: number;
   broken: boolean;
@@ -157,6 +160,7 @@ export function projectCards(board: BoardResponse): ProjectCard[] {
       id: p.id,
       name: p.name,
       stage: docs?.stage ?? null,
+      next: docs?.next ?? null,
       requests: mine.filter((a) => a.level === 'request').length,
       broken: mine.some((a) => a.kind === 'ci_failed' || a.kind === 'main_red'),
       segments: docs

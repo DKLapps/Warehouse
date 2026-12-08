@@ -78,6 +78,7 @@ describe('parseDoc', () => {
   it('reads the same fields as standard/lint.py', () => {
     const files: Record<string, string> = {
       ...VALID,
+      'docs/project.md': VALID['docs/project.md']!.replace('---\n# Sample', 'next:\n  title: Выпуск 1.2   # в App Store\n  date: 2026-12-20\n---\n# Sample'),
       'docs/backlog/2026-11-27-blocked.md': TASK.replace('status: ready', 'status: blocked   # ждём').replace('size: m', 'size: m\nneeds-owner: "выбрать цену: 5 или 7"\npr: 142'),
       'docs/decisions/2026-10-15-next.md': DECISION.replace('by: owner', 'by: claude\nsupersedes: 2026-10-14-goals-free'),
       'docs/plans/2026-11-21-empty.md': PLAN.replace('[2026-11-26-attachments]', '[]'),
@@ -96,7 +97,8 @@ describe('parseDoc', () => {
       }
     }
     const passport = parseDoc(REPO, 'docs/project.md', 's', files['docs/project.md']!);
-    expect(passport?.fields).toMatchObject({ name: data.project.name, stage: data.project.stage, links: data.project.links });
+    expect(passport?.fields).toMatchObject({ name: data.project.name, stage: data.project.stage, links: data.project.links, next: data.project.next });
+    expect(data.project.next).toEqual({ title: 'Выпуск 1.2', date: '2026-12-20' });
   });
 });
 

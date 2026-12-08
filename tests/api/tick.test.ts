@@ -306,3 +306,22 @@ describe('tick collects metrics', () => {
     expect(body.metrics).toBe('not configured');
   });
 });
+
+describe('tick reads App Store reviews', () => {
+  it('answers with a status, never a review’s text', async () => {
+    await store.ensureRepo('o/app', 'main', 'App');
+    await store.replaceRepoDocs(
+      'o/app',
+      [{ repo: 'o/app', path: 'docs/project.md', kind: 'project', id: 'project', title: 'App', status: 'live', fields: { links: { store: 'https://apps.apple.com/app/id77' } }, body: '', blobSha: 'a' }],
+      't1',
+      NOW,
+    );
+    const reviews = async (app: string, projectId: string | null) => [
+      { id: 'r', app, projectId, rating: 1, title: 'Секретный текст', body: '', nickname: null, territory: null, createdAt: NOW, status: 'new' as const },
+    ];
+    const body = await (await tick({ reviews })).json();
+    expect(body.reviews).toBe('ok');
+    expect(JSON.stringify(body)).not.toContain('Секретный');
+    expect(await store.listReviews()).toHaveLength(1);
+  });
+});

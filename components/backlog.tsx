@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BacklogView, DecisionRow, PlanRow, ProjectBacklog, TaskRow } from '@/lib/domain/backlog';
+import { daysTo, type BacklogView, type DecisionRow, type PlanRow, type ProjectBacklog, type TaskRow } from '@/lib/domain/backlog';
 import { duration, planLabel, plural, stageLabel, taskLabel, typeLabel } from './format';
 import { ManagerBlock, type ManagerData } from './manager';
 import { Chip, EmptyRow, Page, Pill, Section, link } from './page';
@@ -182,6 +182,26 @@ export function ProjectDocs({ projects, project }: { projects: ProjectBacklog[];
   );
 }
 
+/** The project's next milestone: what it is, when, and how far off; red once the date has passed. */
+export function Milestone({ next, compact }: { next: { title: string; date: string | null } | null; compact?: boolean }) {
+  const [now] = useState(() => new Date());
+  if (!next) return null;
+  const left = daysTo(next.date, now);
+  const when = next.date
+    ? new Date(`${next.date}T00:00:00Z`).toLocaleDateString('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'short' })
+    : null;
+  const tone = left === null ? 'text-muted-foreground' : left < 0 ? 'text-destructive' : left <= 7 ? 'text-warning' : 'text-muted-foreground';
+  const how = left === null ? null : left < 0 ? `просрочена на ${-left} дн` : left === 0 ? 'сегодня' : `через ${left} дн`;
+  return (
+    <span className={compact ? 'block truncate text-xs' : 'text-sm'} data-testid="milestone">
+      {!compact && <span className="text-muted-foreground">Веха: </span>}
+      {compact && <span className="text-muted-foreground">→ </span>}
+      {next.title}
+      {when && <span className={tone}> · {when}{how && ` (${how})`}</span>}
+    </span>
+  );
+}
+
 export function PassportCard({ project: p }: { project: ProjectBacklog }) {
   const links = Object.entries(p.passport?.links ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string');
   const linkName: Record<string, string> = { store: 'App Store', site: 'сайт' };
@@ -197,6 +217,11 @@ export function PassportCard({ project: p }: { project: ProjectBacklog }) {
           {p.counts.inProgress > 0 && ` · ${p.counts.inProgress} в работе`}
         </span>
       </div>
+      {p.passport?.next && (
+        <p className="mt-2">
+          <Milestone next={p.passport.next} />
+        </p>
+      )}
       {p.passport ? (
         <p className="mt-2 whitespace-pre-line text-sm">{p.passport.about}</p>
       ) : (

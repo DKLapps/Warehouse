@@ -5,6 +5,7 @@ import type { ProjectView } from '@/lib/domain/board';
 import { projectCards, type ProjectCard, type TaskSegments } from '@/lib/domain/overview';
 import { cn } from '@/lib/utils';
 import { useBoardData } from './board-data';
+import { Milestone } from './backlog';
 import { duration, plural, stageLabel } from './format';
 import { AUDIT_PROMPT } from '@/lib/domain/standard';
 import { HandOffText, useHandOff } from './hand-off';
@@ -72,9 +73,12 @@ export function Projects() {
 function ProjectRow({ card: c }: { card: ProjectCard }) {
   const cells = (
     <>
-      <span className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate font-medium">{c.name}</span>
-        {c.stage && <span className="text-xs text-muted-foreground">{stageLabel(c.stage)}</span>}
+      <span className="min-w-0">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate font-medium">{c.name}</span>
+          {c.stage && <span className="text-xs text-muted-foreground">{stageLabel(c.stage)}</span>}
+        </span>
+        <Milestone next={c.next} compact />
       </span>
       <span>
         {c.requests > 0 ? <Chip tone="strong">{c.requests}</Chip> : <span className="text-xs text-muted-foreground md:text-sm">нет</span>}

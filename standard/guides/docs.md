@@ -227,7 +227,9 @@ dropped), `kind` (design | plan), `created`, `updated`, `approved` (дата о�
 
 **Паспорт** `docs/project.md`: `name`, `stage` (idea | development | beta | live | maintenance),
 `kind` (ios-app | web | library | service), `platforms: [ios]`, `standard: 1`, `links:` с
-вложенными `store`, `site`, `testflight`; ниже — что это, для кого и чем проект занят сейчас.
+вложенными `store`, `site`, `testflight`, и, когда у проекта есть ближайшая веха, `next:` с
+вложенными `title` и `date` (ГГГГ-ММ-ДД, если срок есть); ниже — что это, для кого и чем проект
+занят сейчас.
 
 Закрытое живёт только в архиве: задача `done` или `dropped` — в `docs/archive/backlog/`, план
 `done` или `dropped` — в `docs/archive/plans/`, решение `superseded` — в

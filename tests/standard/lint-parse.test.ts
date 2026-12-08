@@ -7,9 +7,10 @@ describe('lint.py: reading a tree', () => {
     expect(runLint(root)).toEqual({ code: 0, out: '' });
     const { code, data } = lintJson(root);
     expect(code).toBe(0);
-    expect(data.standard).toBe(1);
+    expect(data.standard).toBe(2);
     expect(data.project).toMatchObject({ name: 'Sample', stage: 'live', kind: 'ios-app', platforms: ['ios'], standard: 1, title: 'Sample' });
     expect(data.project.links).toEqual({ store: 'https://example.com/app', testflight: true });
+    expect(data.project.next).toBeNull();
     expect(data.backlog).toHaveLength(1);
     expect(data.backlog[0]).toMatchObject({
       id: '2026-11-26-attachments', path: 'docs/backlog/2026-11-26-attachments.md', archived: false,
@@ -19,6 +20,13 @@ describe('lint.py: reading a tree', () => {
     expect(data.plans[0]).toMatchObject({ id: '2026-11-20-notifications', kind: 'design', approved: '2026-11-21', tasks: ['2026-11-26-attachments'] });
     expect(data.decisions[0]).toMatchObject({ id: '2026-10-14-goals-free', status: 'active', by: 'owner', supersedes: null });
     expect(data.violations).toEqual([]);
+  });
+
+  it('reads the next milestone of the passport', () => {
+    const passport = PASSPORT.replace('---\n# Sample', 'next:\n  title: Выпуск 1.2 в App Store\n  date: 2026-12-20\n---\n# Sample');
+    const root = makeTree({ ...VALID, 'docs/project.md': passport });
+    expect(runLint(root)).toEqual({ code: 0, out: '' });
+    expect(lintJson(root).data.project.next).toEqual({ title: 'Выпуск 1.2 в App Store', date: '2026-12-20' });
   });
 
   it('marks records under docs/archive as archived', () => {

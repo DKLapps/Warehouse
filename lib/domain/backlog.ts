@@ -51,6 +51,8 @@ export interface Passport {
   kind: string | null;
   platforms: string[];
   links: Record<string, string | boolean>;
+  /** The milestone the project heads for (`next:` in the passport), with its date if it has one. */
+  next: { title: string; date: string | null } | null;
   about: string;
 }
 
@@ -81,7 +83,7 @@ export interface BacklogView {
 
 export interface BacklogSummary {
   ownerTasks: TaskRow[];
-  byProject: Record<string, BacklogCounts & { stage: string | null }>;
+  byProject: Record<string, BacklogCounts & { stage: string | null; next?: Passport['next'] }>;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
@@ -106,6 +108,20 @@ function rank(t: TaskRow): number {
 
 const byUrgency = (a: TaskRow, b: TaskRow) =>
   rank(a) - rank(b) || (a.priority ?? 9) - (b.priority ?? 9) || a.id.localeCompare(b.id);
+
+/** Whole days from today (UTC) to a milestone's date: negative once it has passed; null without a date. */
+export function daysTo(date: string | null, now: Date): number | null {
+  if (!date) return null;
+  const today = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+  return Math.round((Date.parse(`${date}T00:00:00Z`) - today) / 86_400_000);
+}
+
+function milestone(raw: unknown): Passport['next'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const { title, date } = raw as Record<string, unknown>;
+  if (typeof title !== 'string' || title.trim() === '') return null;
+  return { title: title.trim(), date: typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null };
+}
 
 export function buildBacklogView(projects: Project[], repos: Repo[], docs: ProjectDoc[], now: Date): BacklogView {
   const repoOf = new Map(repos.map((r) => [r.fullName, r]));
@@ -145,6 +161,7 @@ export function buildBacklogView(projects: Project[], repos: Repo[], docs: Proje
         kind: str(f.kind),
         platforms: Array.isArray(f.platforms) ? f.platforms.filter((x): x is string => typeof x === 'string') : [],
         links,
+        next: milestone(f.next),
         about: doc.body,
       };
     } else if (doc.kind === 'task') {
@@ -202,6 +219,6 @@ export function buildBacklogView(projects: Project[], repos: Repo[], docs: Proje
 
 export function summarizeBacklog(view: BacklogView): BacklogSummary {
   const byProject: BacklogSummary['byProject'] = {};
-  for (const p of view.projects) byProject[p.id] = { stage: p.passport?.stage ?? null, ...p.counts };
+  for (const p of view.projects) byProject[p.id] = { stage: p.passport?.stage ?? null, next: p.passport?.next ?? null, ...p.counts };
   return { ownerTasks: view.ownerTasks, byProject };
 }

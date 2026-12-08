@@ -25,9 +25,14 @@ export function Overview() {
       title="Обзор"
       wide
       aside={
-        <a href="/week" className={link} data-testid="week-link">
-          Итоги недели
-        </a>
+        <>
+          <a href="/week" className={link} data-testid="week-link">
+            Итоги недели
+          </a>
+          <a href="/feedback" className={link} data-testid="feedback-link">
+            Отзывы
+          </a>
+        </>
       }
     >
       {error && (
@@ -297,6 +302,7 @@ const WATCH_HINT: Partial<Record<ItemKind, { text: string; label: string; href: 
   },
   pr_stalled: { text: 'PR открыт, CI не красный и мержить нечего: работа на нём встала.', label: 'Открыть проект', href: (id) => (id ? `/projects/${id}` : '/projects') },
   audit_due: { text: 'Аудит по гайдлайнам проводят раз в месяц: он находит то, что не видит линт.', label: 'Провести аудит', href: () => '/projects' },
+  review_low: { text: 'Новый отзыв в App Store на одну или две звезды.', label: 'Открыть отзывы', href: () => '/feedback' },
   standard_issues: { text: 'Проверки стандарта нашли замечания: что не так и как поправить — на странице проекта.', label: 'Что не так', href: (id) => (id ? `/projects/${id}` : '/projects') },
 };
 

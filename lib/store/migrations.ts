@@ -261,6 +261,23 @@ create index closed_tasks_closed_at on closed_tasks (closed_at);
 alter table settings add column last_weekly_at timestamptz
 `;
 
+const REVIEWS = `
+create table reviews (
+  id text primary key,
+  app text not null,
+  project_id text,
+  rating integer not null check (rating between 1 and 5),
+  title text,
+  body text not null,
+  nickname text,
+  territory text,
+  created_at timestamptz not null,
+  fetched_at timestamptz not null,
+  status text not null default 'new' check (status in ('new', 'read', 'task'))
+);
+create index reviews_created_at on reviews (created_at desc)
+`;
+
 const MANAGER = `
 create table manager_launches (
   id text primary key default gen_random_uuid()::text,
@@ -295,6 +312,7 @@ export const MIGRATIONS: Migration[] = [
   { name: '0007_manager', sql: MANAGER },
   { name: '0008_repo_standard', sql: REPO_STANDARD },
   { name: '0009_week', sql: WEEK },
+  { name: '0010_reviews', sql: REVIEWS },
 ];
 
 const TAG = '$wh_migration$';

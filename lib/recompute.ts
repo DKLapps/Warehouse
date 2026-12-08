@@ -2,6 +2,7 @@ import { computeAttention, managerAlerts, metricsAlerts } from '@/lib/domain/att
 import { buildBacklogView } from '@/lib/domain/backlog';
 import { standardSummary } from '@/lib/domain/standard';
 import { watchAlerts } from '@/lib/domain/watch';
+import { reviewAlerts } from '@/lib/domain/feedback';
 import { formatWeek, isWeeklyDue } from '@/lib/domain/week';
 import { loadWeek } from '@/lib/api/week';
 import { addDays, digestLines, isoDay, ownerFromDocs, summarize, trialCostAlerts } from '@/lib/domain/metrics';
@@ -65,8 +66,10 @@ export async function recompute(
     /* the board and Telegram go on without them */
   }
   const launches = await store.listLaunches(new Date(now.getTime() - 2 * 86_400_000)).catch(() => []);
+  // Right after a deploy the reviews table may not exist yet.
+  const reviews = await store.listReviews({ status: 'new' }).catch(() => []);
   await store.applyItemChanges(
-    reconcileItems(before, [...computeAttention(snap, now, settings), ...alerts, ...managerAlerts(launches, now), ...watch], now),
+    reconcileItems(before, [...computeAttention(snap, now, settings), ...alerts, ...managerAlerts(launches, now), ...watch, ...reviewAlerts(reviews)], now),
     now,
   );
 

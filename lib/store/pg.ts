@@ -17,6 +17,7 @@ import {
 } from '@/lib/domain/types';
 import type { DocsState, LaunchTask, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
 import type { ClosedTask } from '@/lib/domain/week';
+import type { Review, ReviewStatus } from '@/lib/domain/feedback';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
 import type { Launch, LaunchStatus, ManagerMode } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
@@ -619,6 +620,41 @@ export class PgStore implements Store {
       [ts(prev), ts(now)],
     );
     return rows.length > 0;
+  }
+
+  async saveReviews(reviews: Review[], now: Date): Promise<void> {
+    for (const r of reviews) {
+      await this.sql.query(
+        `insert into reviews (id, app, project_id, rating, title, body, nickname, territory, created_at, fetched_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz)
+         on conflict (id) do update set app = excluded.app, project_id = excluded.project_id, rating = excluded.rating,
+           title = excluded.title, body = excluded.body, nickname = excluded.nickname, territory = excluded.territory,
+           created_at = excluded.created_at, fetched_at = excluded.fetched_at`,
+        [r.id, r.app, r.projectId, r.rating, r.title, r.body, r.nickname, r.territory, ts(r.createdAt), ts(now)],
+      );
+    }
+  }
+
+  async listReviews(opts: { status?: ReviewStatus; limit?: number } = {}): Promise<Review[]> {
+    const rows = opts.status
+      ? await this.sql.query('select * from reviews where status = $1 order by created_at desc, id limit $2', [opts.status, opts.limit ?? 500])
+      : await this.sql.query('select * from reviews order by created_at desc, id limit $1', [opts.limit ?? 500]);
+    return rows.map((r) => ({
+      id: String(r.id),
+      app: String(r.app),
+      projectId: str(r.project_id),
+      rating: num(r.rating),
+      title: str(r.title),
+      body: String(r.body),
+      nickname: str(r.nickname),
+      territory: str(r.territory),
+      createdAt: must(r.created_at),
+      status: r.status as ReviewStatus,
+    }));
+  }
+
+  async setReviewStatus(id: string, status: ReviewStatus): Promise<boolean> {
+    return (await this.sql.query('update reviews set status = $2 where id = $1 returning id', [id, status])).length > 0;
   }
 
   async claimWeekly(prev: Date | null, now: Date): Promise<boolean> {
