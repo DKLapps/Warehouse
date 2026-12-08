@@ -45,6 +45,7 @@ export interface Store {
   /** What the rules and the board need: open PRs, live and recent runs, live jobs, current sessions. */
   loadSnapshot(now: Date): Promise<Snapshot>;
   /** Finished jobs of the last 14 days, for duration estimates. */
+  /** The finished macOS jobs of the last 14 days (`isMacJob`): all the queue and the charts use. */
   loadJobHistory(now: Date): Promise<Job[]>;
   /** Every item that is not resolved. */
   loadItems(): Promise<StoredItem[]>;
@@ -133,7 +134,8 @@ export interface Store {
   moveRepo(fullName: string, projectId: string): Promise<void>;
 
   /** Every record of the project standard read so far, all repositories. */
-  listDocs(): Promise<ProjectDoc[]>;
+  /** `bodies: false` leaves the text out (empty `body`): for the summaries read on every poll. */
+  listDocs(opts?: { bodies?: boolean }): Promise<ProjectDoc[]>;
   listRepoDocs(repo: string): Promise<ProjectDoc[]>;
   /** The whole set a repository holds now: what is not in it is gone. Clears the "read again" mark. */
   replaceRepoDocs(repo: string, docs: ProjectDoc[], treeSha: string, now: Date): Promise<void>;

@@ -200,12 +200,14 @@ describe('pull requests, runs and jobs', () => {
     expect(snap.jobs.map((j) => j.id)).toEqual([liveJob.id]);
   });
 
-  it('job history is the finished jobs of the last 14 days', async () => {
+  it('job history is the finished macOS jobs of the last 14 days', async () => {
     const recent = job({ completedAt: minutesAgo(1440) });
+    const xcode = job({ labels: ['Xcode-27'], completedAt: minutesAgo(60) });
+    const linux = job({ labels: ['ubuntu-latest'], completedAt: minutesAgo(60) });
     const old = job({ completedAt: minutesAgo(15 * 1440) });
     const live = job({ status: 'in_progress', conclusion: null, completedAt: null });
-    for (const j of [recent, old, live]) await store.upsertJob(j);
-    expect((await store.loadJobHistory(NOW)).map((j) => j.id)).toEqual([recent.id]);
+    for (const j of [recent, xcode, linux, old, live]) await store.upsertJob(j);
+    expect((await store.loadJobHistory(NOW)).map((j) => j.id).sort()).toEqual([recent.id, xcode.id].sort());
   });
 });
 

@@ -64,7 +64,7 @@ export async function handleBoard(deps: OwnerDeps): Promise<Response> {
   ]);
   const queue = estimateQueue({ runs: snap.runs, jobs: snap.jobs, history, sessions: snap.sessions }, now, settings);
   // Right after a deploy the table may not exist yet (the tick creates it): the board must still open.
-  const docs = await store.listDocs().catch(() => []);
+  const docs = await store.listDocs({ bodies: false }).catch(() => []);
   const backlog = summarizeBacklog(buildBacklogView(snap.projects, snap.repos, docs, now));
   const macBuilds = macHistory(history, snap.repos, snap.projects, now, settings.timezone);
   return json({ ...buildBoardView(snap, items, queue, sources, now, settings), backlog, macBuilds });

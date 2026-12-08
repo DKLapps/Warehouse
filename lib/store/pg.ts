@@ -292,8 +292,10 @@ export class PgStore implements Store {
   }
 
   async loadJobHistory(now: Date): Promise<Job[]> {
+    // macOS jobs only, as `isMacJob` tells them: the history is read on every poll of the board.
     const rows = await this.sql.query(
-      `select * from jobs where status = 'completed' and completed_at > $1::timestamptz - interval '14 days'`,
+      `select * from jobs where status = 'completed' and completed_at > $1::timestamptz - interval '14 days'
+          and exists (select 1 from unnest(labels) l where l ~* '^(macos|xcode)')`,
       [ts(now)],
     );
     return rows.map(toJob);
@@ -793,8 +795,9 @@ export class PgStore implements Store {
     await this.sql.query('delete from projects where id = $1', [repo.projectId]);
   }
 
-  async listDocs(): Promise<ProjectDoc[]> {
-    return (await this.sql.query('select * from project_docs order by repo, path')).map(toDoc);
+  async listDocs(opts: { bodies?: boolean } = {}): Promise<ProjectDoc[]> {
+    const cols = opts.bodies === false ? `repo, path, kind, doc_id, title, status, fields, '' as body, blob_sha` : '*';
+    return (await this.sql.query(`select ${cols} from project_docs order by repo, path`)).map(toDoc);
   }
 
   async listRepoDocs(repo: string): Promise<ProjectDoc[]> {

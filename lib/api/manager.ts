@@ -26,7 +26,7 @@ const HISTORY_DAYS = 30;
 export async function managerState(store: Store, now: Date): Promise<ManagerState> {
   const [snap, docs, settings, history, launches] = await Promise.all([
     store.loadSnapshot(now),
-    store.listDocs().catch(() => []),
+    store.listDocs({ bodies: false }).catch(() => []),
     store.getSettings(),
     store.loadJobHistory(now),
     store.listLaunches(new Date(now.getTime() - HISTORY_DAYS * 86_400_000)),
