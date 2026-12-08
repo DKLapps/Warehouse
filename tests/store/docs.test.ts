@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectDoc } from '@/lib/domain/docs';
+import type { RepoStandard } from '@/lib/domain/standard';
 import type { PgStore } from '@/lib/store/pg';
 import { testStore } from '../helpers/db';
 import { NOW, minutesAgo } from '../helpers/factories';
@@ -27,7 +28,7 @@ beforeEach(async () => {
 
 describe('project documents in the store', () => {
   it('starts with every repository waiting for its first read', async () => {
-    expect(await store.listDocsState()).toEqual([{ repo: REPO, defaultBranch: 'main', treeSha: null, dirty: true, syncedAt: null }]);
+    expect(await store.listDocsState()).toEqual([{ repo: REPO, defaultBranch: 'main', treeSha: null, dirty: true, syncedAt: null, standard: null }]);
     expect(await store.listDocs()).toEqual([]);
   });
 
@@ -38,13 +39,33 @@ describe('project documents in the store', () => {
     expect(docs).toHaveLength(2);
     expect(docs.find((d) => d.kind === 'task')).toEqual(doc());
     expect(docs.find((d) => d.kind === 'project')).toEqual(passport);
-    expect(await store.listDocsState()).toEqual([{ repo: REPO, defaultBranch: 'main', treeSha: 'tree1', dirty: false, syncedAt: NOW }]);
+    expect(await store.listDocsState()).toEqual([{ repo: REPO, defaultBranch: 'main', treeSha: 'tree1', dirty: false, syncedAt: NOW, standard: null }]);
   });
 
   it('lists them without their text when only the headers are needed', async () => {
     await store.replaceRepoDocs(REPO, [doc({ body: 'Зачем: длинный текст.' })], 'tree1', NOW);
     expect(await store.listDocs({ bodies: false })).toEqual([doc({ body: '' })]);
     expect((await store.listDocs())[0]!.body).toBe('Зачем: длинный текст.');
+  });
+
+  it('keeps the rule numbers a text cites when the text is left out', async () => {
+    await store.replaceRepoDocs(REPO, [doc({ body: 'Заметки: нарушено DOC-2, см. также REL-7 и DOC-2; не правило: XDOC-3, CI-x.' })], 'tree1', NOW);
+    const [d] = await store.listDocs({ bodies: false });
+    expect(d!.body.split(' ').sort()).toEqual(['DOC-2', 'REL-7']);
+  });
+
+  it('keeps what the last check of the standard found', async () => {
+    const standard: RepoStandard = {
+      checkedAt: NOW.toISOString(),
+      workflow: 'current',
+      lint: { state: 'success', url: 'https://github.com/x/actions/runs/1', at: NOW.toISOString() },
+      sync: { state: 'none', url: null, at: null },
+      block: 'present',
+      claudeSha: 'c1',
+      lastAudit: '2026-11-28',
+    };
+    await store.saveRepoStandard(REPO, standard);
+    expect((await store.listDocsState())[0]!.standard).toEqual(standard);
   });
 
   it('replaces the whole set: changed files change, gone files go', async () => {

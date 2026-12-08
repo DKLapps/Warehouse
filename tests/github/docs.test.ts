@@ -150,3 +150,69 @@ describe('syncDocs: a repository that cannot be read', () => {
     expect(await store.listRepoDocs(REPO)).toHaveLength(1);
   });
 });
+
+describe('syncDocs: the standard', () => {
+  const STANDARD = 'dkicekeeper/Warehouse';
+  const claude = (text: string, sha = 'c1') => {
+    const tree = (routes[`GET /repos/${REPO}/git/trees/main`]!() as { tree: { path: string; type: string; sha: string }[] }).tree;
+    routes[`GET /repos/${REPO}/git/trees/main`] = () => ({ tree: [...tree, { path: 'CLAUDE.md', type: 'blob', sha }] });
+    routes[`GET /repos/${REPO}/git/blobs/${sha}`] = () => blob(text);
+  };
+  const withWarehouse = () => {
+    routes['GET /installation/repositories'] = () => ({
+      repositories: [{ full_name: REPO, default_branch: 'main' }, { full_name: STANDARD, default_branch: 'main' }],
+    });
+    routes[`GET /repos/${STANDARD}/contents/standard/workflow.yml`] = () => ({ sha: 'wf-current' });
+  };
+  const run = (event: string, conclusion: string, id: number) => ({
+    event, status: 'completed', conclusion, html_url: `https://github.com/${REPO}/actions/runs/${id}`, created_at: NOW.toISOString(),
+  });
+
+  it('records the copy of the workflow, its last lint and block refresh, the rules block in CLAUDE.md', async () => {
+    withWarehouse();
+    repoWith('d1', [{ path: 'project.md', sha: 'p1', text: PASSPORT }]);
+    claude('# Platina\n\n<!-- warehouse:standard:start -->\nправила\n<!-- warehouse:standard:end -->\n');
+    routes[`GET /repos/${REPO}/contents/.github/workflows/standard.yml`] = () => ({ sha: 'wf-old' });
+    routes[`GET /repos/${REPO}/actions/workflows/standard.yml/runs`] = () => ({
+      workflow_runs: [run('schedule', 'failure', 2), run('push', 'success', 1)],
+    });
+    await app().syncDocs(store, NOW);
+    expect((await store.listDocsState()).find((s) => s.repo === REPO)!.standard).toEqual({
+      checkedAt: NOW.toISOString(),
+      workflow: 'outdated',
+      lint: { state: 'success', url: `https://github.com/${REPO}/actions/runs/1`, at: NOW.toISOString() },
+      sync: { state: 'failure', url: `https://github.com/${REPO}/actions/runs/2`, at: NOW.toISOString() },
+      block: 'present',
+      claudeSha: 'c1',
+      lastAudit: null,
+    });
+  });
+
+  it('reads CLAUDE.md again only when it changed', async () => {
+    repoWith('d1', [{ path: 'project.md', sha: 'p1', text: PASSPORT }]);
+    claude('# Platina\n');
+    await app().syncDocs(store, NOW);
+    expect((await store.listDocsState())[0]!.standard).toMatchObject({ block: 'missing', workflow: 'missing', claudeSha: 'c1' });
+    calls = [];
+    await app().syncDocs(store, NOW, { all: true });
+    expect(blobCalls()).toEqual([]);
+  });
+
+  it('finds the date of the newest audit summary in the docs tree and keeps it while the tree stays', async () => {
+    repoWith('d1', [
+      { path: 'archive/audit-2026-11-28.md', sha: 'a1', text: '# Аудит' },
+      { path: 'archive/audit-2026-12-05.md', sha: 'a2', text: '# Аудит' },
+    ]);
+    await app().syncDocs(store, NOW);
+    expect((await store.listDocsState())[0]!.standard?.lastAudit).toBe('2026-12-05');
+    await app().syncDocs(store, NOW, { all: true });
+    expect((await store.listDocsState())[0]!.standard?.lastAudit).toBe('2026-12-05');
+  });
+
+  it('a check that fails does not stop the docs from being read', async () => {
+    repoWith('d1', [{ path: 'project.md', sha: 'p1', text: PASSPORT }]);
+    routes[`GET /repos/${REPO}/contents/.github/workflows/standard.yml`] = () => json({ message: 'boom' }, 500);
+    expect(await app().syncDocs(store, NOW)).toEqual({ read: 1, changed: 1 });
+    expect((await store.listDocsState())[0]!.standard).toBeNull();
+  });
+});

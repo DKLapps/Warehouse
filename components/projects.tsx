@@ -6,7 +6,9 @@ import { projectCards, type ProjectCard, type TaskSegments } from '@/lib/domain/
 import { cn } from '@/lib/utils';
 import { useBoardData } from './board-data';
 import { duration, plural, stageLabel } from './format';
-import { Chip, EmptyRow, Notice, Page, link } from './page';
+import { AUDIT_PROMPT } from '@/lib/domain/standard';
+import { HandOffText, useHandOff } from './hand-off';
+import { Chip, EmptyRow, Notice, Page, SmallButton, link } from './page';
 import { Card } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
@@ -17,8 +19,22 @@ import { Skeleton } from './ui/skeleton';
 export function Projects() {
   const { board, offline } = useBoardData();
   const cards = board ? projectCards(board) : [];
+  const { notice, handOff } = useHandOff();
+  const audit = board?.standard?.lastAudit ?? null;
   return (
-    <Page title="Проекты" wide>
+    <Page
+      title="Проекты"
+      wide
+      aside={
+        board && (
+          <>
+            <span data-testid="last-audit">{audit ? `последний аудит: ${audit}` : 'аудита ещё не было'}</span>
+            <SmallButton onClick={() => handOff(AUDIT_PROMPT)}>Провести аудит</SmallButton>
+          </>
+        )
+      }
+    >
+      {notice && <HandOffText notice={notice} testid="audit-notice" className="text-sm text-muted-foreground" />}
       {board?.warnings.map((w) => (
         <Notice key={w}>{w}</Notice>
       ))}
@@ -32,11 +48,12 @@ export function Projects() {
         <Card size="sm" className="gap-0 py-0">
           <div
             aria-hidden
-            className="hidden border-b px-4 py-2 text-xs text-muted-foreground md:grid md:grid-cols-[minmax(10rem,1.2fr)_6rem_minmax(12rem,2fr)_7rem_7rem_6rem] md:gap-4"
+            className="hidden border-b px-4 py-2 text-xs text-muted-foreground md:grid md:grid-cols-[minmax(9rem,1.2fr)_5.5rem_minmax(11rem,2fr)_7.5rem_6rem_7rem_6rem] md:gap-4"
           >
             <span>Проект</span>
             <span>Ждёт вас</span>
             <span>Задачи</span>
+            <span>Стандарт</span>
             <span>CI</span>
             <span>Сессии · PR</span>
             <span>Активность</span>
@@ -70,6 +87,7 @@ function ProjectRow({ card: c }: { card: ProjectCard }) {
           <span className="text-xs text-muted-foreground">{c.id ? 'документов по стандарту нет' : ''}</span>
         )}
       </span>
+      <StandardCell standard={c.standard} />
       <span className={cn('text-xs md:text-sm', c.broken ? 'text-destructive' : 'text-muted-foreground')}>{c.broken ? 'красный' : 'в порядке'}</span>
       <span className="text-xs tabular-nums text-muted-foreground md:text-sm">
         {c.sessions}
@@ -79,7 +97,7 @@ function ProjectRow({ card: c }: { card: ProjectCard }) {
     </>
   );
   const grid =
-    'grid grid-cols-2 items-center gap-x-4 gap-y-2 px-4 py-3 text-sm md:grid-cols-[minmax(10rem,1.2fr)_6rem_minmax(12rem,2fr)_7rem_7rem_6rem] [&>*:first-child]:col-span-2 md:[&>*:first-child]:col-span-1 [&>*:nth-child(3)]:col-span-2 md:[&>*:nth-child(3)]:col-span-1';
+    'grid grid-cols-2 items-center gap-x-4 gap-y-2 px-4 py-3 text-sm md:grid-cols-[minmax(9rem,1.2fr)_5.5rem_minmax(11rem,2fr)_7.5rem_6rem_7rem_6rem] [&>*:first-child]:col-span-2 md:[&>*:first-child]:col-span-1 [&>*:nth-child(3)]:col-span-2 md:[&>*:nth-child(3)]:col-span-1';
   return (
     <li data-testid="project-row">
       {c.id ? (
@@ -90,6 +108,16 @@ function ProjectRow({ card: c }: { card: ProjectCard }) {
         <div className={grid}>{cells}</div>
       )}
     </li>
+  );
+}
+
+function StandardCell({ standard: s }: { standard: ProjectCard['standard'] }) {
+  if (!s) return <span />;
+  if (s.state === 'unknown') return <span className="text-xs text-muted-foreground md:text-sm">стандарт: ~?</span>;
+  return (
+    <span data-testid="project-standard" className={cn('text-xs md:text-sm', s.state === 'ok' ? 'text-success' : 'text-warning')}>
+      {s.state === 'ok' ? 'соблюдается' : plural(s.issues, ['замечание', 'замечания', 'замечаний'])}
+    </span>
   );
 }
 

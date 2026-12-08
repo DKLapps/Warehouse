@@ -365,6 +365,22 @@ describe('backlog', () => {
     expect(board.backlog.byProject[repo.projectId]).toMatchObject({ open: 1, needsOwner: 1, stage: null });
   });
 
+  it('says on the board how each project keeps to the standard', async () => {
+    const repo = await store.ensureRepo('dkicekeeper/Platina', 'main', 'Platina');
+    const audit = { ...task, id: '2026-12-01-plans', path: 'docs/backlog/2026-12-01-plans.md', title: 'Перенести планы', body: 'Заметки: DOC-2.' };
+    await store.replaceRepoDocs('dkicekeeper/Platina', [audit], 't1', NOW);
+    await store.saveRepoStandard('dkicekeeper/Platina', {
+      checkedAt: NOW.toISOString(), workflow: 'current', lint: { state: 'success', url: null, at: null }, sync: { state: 'success', url: null, at: null },
+      block: 'present', claudeSha: 'c', lastAudit: null,
+    });
+    const board = await (await handleBoard(deps())).json();
+    const report = board.standard.byProject[repo.projectId];
+    expect(report.state).toBe('issues');
+    // The board reads the docs without their text, but the rule numbers they cite stay.
+    expect(report.deviations).toEqual([expect.objectContaining({ id: '2026-12-01-plans', rules: ['DOC-2'] })]);
+    expect(report.checks.find((c: { id: string }) => c.id === 'passport').ok).toBe(false);
+  });
+
   it('is empty before anything was read', async () => {
     const view = await (await handleBacklog(deps())).json();
     expect(view).toMatchObject({ projects: [], ownerTasks: [], syncedAt: null });

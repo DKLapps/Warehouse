@@ -2,6 +2,7 @@ import type { BacklogSummary, TaskRow } from './backlog';
 import type { ItemKind } from './attention';
 import type { AttentionRow, BoardView, ProjectView } from './board';
 import type { MacHistory } from './mac-history';
+import type { StandardSummary } from './standard';
 
 /**
  * The overview page arranged from what /api/board sends: one list of everything that waits for
@@ -9,7 +10,7 @@ import type { MacHistory } from './mac-history';
  * top, and a card per project.
  */
 
-export type BoardResponse = BoardView & { backlog?: BacklogSummary; macBuilds?: MacHistory };
+export type BoardResponse = BoardView & { backlog?: BacklogSummary; macBuilds?: MacHistory; standard?: StandardSummary };
 
 export type InboxTab = 'sessions' | 'prs' | 'tasks';
 
@@ -137,6 +138,8 @@ export interface ProjectCard {
   prs: number;
   /** Minutes since the newest session, PR or build; null when nothing happened. */
   lastActivityMin: number | null;
+  /** How the project keeps to the standard; null for sessions without a project. */
+  standard: { state: 'ok' | 'issues' | 'unknown'; issues: number } | null;
 }
 
 export function projectCards(board: BoardResponse): ProjectCard[] {
@@ -165,6 +168,10 @@ export function projectCards(board: BoardResponse): ProjectCard[] {
       sessionsWorking: p.sessions.filter((s) => s.state === 'working' && s.working).length,
       prs: p.prs.length,
       lastActivityMin: ages.length > 0 ? Math.min(...ages) : null,
+      standard: (() => {
+        const r = p.id ? board.standard?.byProject[p.id] : undefined;
+        return r ? { state: r.state, issues: r.issues } : null;
+      })(),
     };
   });
 }

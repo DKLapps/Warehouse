@@ -18,6 +18,7 @@ import {
 import type { DocsState, LaunchTask, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
 import type { Launch, LaunchStatus, ManagerMode } from '@/lib/domain/manager';
+import type { RepoStandard } from '@/lib/domain/standard';
 import type { MetricDay, MetricName, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
 /** The one thing the store needs from a Postgres driver. */
@@ -796,7 +797,10 @@ export class PgStore implements Store {
   }
 
   async listDocs(opts: { bodies?: boolean } = {}): Promise<ProjectDoc[]> {
-    const cols = opts.bodies === false ? `repo, path, kind, doc_id, title, status, fields, '' as body, blob_sha` : '*';
+    // Without bodies a text keeps only the rule numbers it cites ("DOC-2 REL-7"): the board counts
+    // the departures from the standard that audit tasks record (lib/domain/standard.ts).
+    const cited = `coalesce((select string_agg(distinct m[1], ' ') from regexp_matches(body, '\\m((?:PRJ|DOC|SES|CI|SEC|REL|DES|AUD)-[0-9]+)\\M', 'g') as m), '')`;
+    const cols = opts.bodies === false ? `repo, path, kind, doc_id, title, status, fields, ${cited} as body, blob_sha` : '*';
     return (await this.sql.query(`select ${cols} from project_docs order by repo, path`)).map(toDoc);
   }
 
@@ -837,14 +841,21 @@ export class PgStore implements Store {
   }
 
   async listDocsState(): Promise<DocsState[]> {
-    const rows = await this.sql.query('select full_name, default_branch, docs_tree_sha, docs_dirty, docs_synced_at from repos order by full_name');
+    const rows = await this.sql.query(
+      'select full_name, default_branch, docs_tree_sha, docs_dirty, docs_synced_at, standard from repos order by full_name',
+    );
     return rows.map((r) => ({
       repo: String(r.full_name),
       defaultBranch: String(r.default_branch),
       treeSha: r.docs_tree_sha == null ? null : String(r.docs_tree_sha),
       dirty: r.docs_dirty === true,
       syncedAt: r.docs_synced_at == null ? null : new Date(r.docs_synced_at as string),
+      standard: r.standard == null ? null : ((typeof r.standard === 'string' ? JSON.parse(r.standard) : r.standard) as RepoStandard),
     }));
+  }
+
+  async saveRepoStandard(repo: string, standard: RepoStandard): Promise<void> {
+    await this.sql.query('update repos set standard = $2::text::jsonb where full_name = $1', [repo, JSON.stringify(standard)]);
   }
 
   async touchSource(source: SourceName, at: Date, ok: boolean, note: string | null = null): Promise<void> {
