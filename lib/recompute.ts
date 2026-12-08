@@ -1,4 +1,7 @@
 import { computeAttention, managerAlerts, metricsAlerts } from '@/lib/domain/attention';
+import { buildBacklogView } from '@/lib/domain/backlog';
+import { standardSummary } from '@/lib/domain/standard';
+import { watchAlerts } from '@/lib/domain/watch';
 import { addDays, digestLines, isoDay, ownerFromDocs, summarize, trialCostAlerts } from '@/lib/domain/metrics';
 import { reconcileItems } from '@/lib/domain/items';
 import { isDigestDue, planNotifications, type DigestSection } from '@/lib/domain/notify';
@@ -35,11 +38,24 @@ export async function recompute(
     store.loadItems(),
     store.loadJobHistory(now),
   ]);
+  const [docs, docsState] = await Promise.all([store.listDocs({ bodies: false }).catch(() => null), store.listDocsState().catch(() => null)]);
+  // The watchdog: work gone quiet. Without the docs it sees only the PRs.
+  const view = buildBacklogView(snap.projects, snap.repos, docs ?? [], now);
+  const watch = watchAlerts(
+    {
+      tasks: view.projects.flatMap((p) => p.tasks),
+      prs: snap.prs,
+      repos: snap.repos,
+      standard: docs && docsState ? standardSummary(snap.projects, snap.repos, docsState, view) : null,
+    },
+    now,
+  );
   // Metrics: the trial signal and the digest's numbers. Unreadable metrics never stop the rest.
   let numbers: string[] = [];
   let alerts: ReturnType<typeof metricsAlerts> = [];
   try {
-    const [rows, docs] = await Promise.all([store.loadMetricDays(addDays(isoDay(now), -15)), store.listDocs({ bodies: false })]);
+    if (!docs) throw new Error('docs');
+    const rows = await store.loadMetricDays(addDays(isoDay(now), -15));
     const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects);
     alerts = metricsAlerts(trialCostAlerts(summarize(rows, owner, 7, now), settings.metricsTrialCostLimit), settings.metricsTrialCostLimit, now);
     if (settings.metricsInDigest) numbers = digestLines(rows, owner, now);
@@ -48,7 +64,7 @@ export async function recompute(
   }
   const launches = await store.listLaunches(new Date(now.getTime() - 2 * 86_400_000)).catch(() => []);
   await store.applyItemChanges(
-    reconcileItems(before, [...computeAttention(snap, now, settings), ...alerts, ...managerAlerts(launches, now)], now),
+    reconcileItems(before, [...computeAttention(snap, now, settings), ...alerts, ...managerAlerts(launches, now), ...watch], now),
     now,
   );
 

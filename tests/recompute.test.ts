@@ -55,6 +55,13 @@ describe('recompute', () => {
     expect(item?.notifiedText).toBe(notifier.sent[0]?.html);
   });
 
+  it('a PR nobody has touched for days becomes a note for the digest, not a message', async () => {
+    await store.upsertPr(pr({ number: 7, title: 'Забытый', checks: 'pending', mergeable: null, updatedAt: minutesAgo(5 * 1440) }));
+    expect(await go()).toEqual({ sent: 0, edited: 0, failed: 0 });
+    const [item] = await store.loadItems();
+    expect(item).toMatchObject({ key: 'watch:pr:o/r#7', kind: 'pr_stalled', level: 'note', status: 'open' });
+  });
+
   it('running again with nothing changed sends nothing', async () => {
     await store.upsertSession(asking());
     await go();
