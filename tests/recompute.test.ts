@@ -303,6 +303,21 @@ describe('recompute', () => {
     expect((await store.loadItems()).some((i) => i.kind === 'metrics_trial_cost' && i.status === 'open')).toBe(false);
   });
 
+  it('on Friday evening sends the week once, and tries again next run if Telegram refuses it', async () => {
+    const friday = new Date('2026-11-27T13:30:00Z'); // 18:30 in Almaty
+    await store.patchSettings({ lastDigestAt: friday });
+    await store.upsertPr(pr({ number: 12, title: 'Shipped', state: 'merged', updatedAt: new Date(friday.getTime() - 86_400_000) }));
+    notifier.failing = true;
+    expect(await go(friday)).toMatchObject({ sent: 0, failed: 1 });
+    expect((await store.getSettings()).lastWeeklyAt).toBeNull();
+    notifier.failing = false;
+    const later = new Date(friday.getTime() + 60_000);
+    expect(await go(later)).toMatchObject({ sent: 1 });
+    expect(notifier.sent[0]?.html).toContain('Смержено PR: 1');
+    expect((await store.getSettings()).lastWeeklyAt).toEqual(later);
+    expect(await go(new Date(later.getTime() + 60_000))).toMatchObject({ sent: 0 });
+  });
+
   it('learns the number of mac jobs that run while one waits', async () => {
     const live = { conclusion: null, completedAt: null };
     const r = run({ status: 'in_progress', ...live });

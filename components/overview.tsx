@@ -21,7 +21,15 @@ import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
 export function Overview() {
   const { board, offline, error } = useBoardData();
   return (
-    <Page title="Обзор" wide>
+    <Page
+      title="Обзор"
+      wide
+      aside={
+        <a href="/week" className={link} data-testid="week-link">
+          Итоги недели
+        </a>
+      }
+    >
       {error && (
         <Notice role="alert" tone="error">
           {error}

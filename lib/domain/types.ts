@@ -96,6 +96,8 @@ export interface Settings {
   observedMacosLimit: number | null;
   telegramChatId: string | null;
   lastDigestAt: Date | null;
+  /** When the weekly report last went out (Fridays). */
+  lastWeeklyAt: Date | null;
   /** One-time code that binds the owner's Telegram chat. */
   telegramLinkCode: { code: string; expiresAt: Date } | null;
   /** Set by sign-out: sessions issued before this moment are no longer accepted. */
@@ -122,6 +124,7 @@ export const DEFAULT_SETTINGS: Settings = {
   observedMacosLimit: null,
   telegramChatId: null,
   lastDigestAt: null,
+  lastWeeklyAt: null,
   telegramLinkCode: null,
   sessionsValidAfter: null,
   metricsTrialCostLimit: 15,

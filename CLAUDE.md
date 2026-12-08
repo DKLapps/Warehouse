@@ -30,7 +30,7 @@ pnpm build
 - Никаких секретов в репозитории (он публичный): только имена переменных в `.env.example`.
 - Сборка и тесты только на `ubuntu-latest`; ни одного задания на macOS.
 - Без входа владельца не отдаётся ничего. Данные отдают только `/api/board`, `/api/backlog`,
-  `/api/settings`, `/api/guides`, `/api/metrics` и действия, каждый после проверки cookie. Открыты только `/login`, `/auth/*` и приёмники
+  `/api/settings`, `/api/guides`, `/api/metrics`, `/api/week` и действия, каждый после проверки cookie. Открыты только `/login`, `/auth/*` и приёмники
   (`/api/github/webhook`, `/api/report/*`, `/api/telegram/webhook`, `/api/cron/tick`,
   `/api/manager/claim`, `/api/manager/started`), каждый со своей проверкой подписи или токена.
 - Менеджер (`lib/domain/manager.ts`, `docs/manager.md`): сервис решает, какие готовые задачи
@@ -69,6 +69,10 @@ pnpm build
 - Сторож (`lib/domain/watch.ts`): тик добавляет в «Ждёт вас» заметки о том, что тихо встало
   (задача в работе, PR, аудит, стандарт); пороги — `WATCH` в коде. В текстах заметок нет счётчика
   дней: закрытый пункт возвращается, только когда меняется его текст.
+- Недельный отчёт (`lib/domain/week.ts`, сбор `lib/api/week.ts`): страница «Неделя» и сообщение в
+  Telegram по пятницам с 18:00 (`settings.last_weekly_at`). Закрытые задачи — те, что ушли из
+  `docs/backlog/` в `docs/archive/backlog/`: `syncDocs` записывает их в `closed_tasks` со статусом и
+  PR архивной копии; удалённая без копии задача закрытой не считается.
 - Гайдлайны — `standard/guides/`: общие правила всех проектов с номерами (формат в их
   `README.md`), сайт показывает их в разделе «Гайдлайны» (`/api/guides`, разбор
   `lib/domain/guides.ts`). Блок `standard/agents.md` собирает из разделов «Коротко для агента»

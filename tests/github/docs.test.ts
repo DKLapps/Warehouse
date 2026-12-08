@@ -108,6 +108,26 @@ describe('syncDocs', () => {
     expect(docs.map((d) => d.status)).toEqual(['in-progress', 'live']);
   });
 
+  it('records a task that moved to the archive as closed, with the archived copy’s status and PR', async () => {
+    repoWith('d1', [
+      { path: 'project.md', sha: 'p1', text: PASSPORT },
+      { path: 'backlog/2026-11-26-attachments.md', sha: 'b1', text: TASK },
+      { path: 'backlog/2026-11-26-gone.md', sha: 'g1', text: TASK },
+    ]);
+    await app().syncDocs(store, NOW);
+    await store.markDocsDirty(REPO);
+    const archived = TASK.replace('status: ready', 'status: done').replace('---\n#', 'pr: 31\n---\n#');
+    repoWith('d2', [
+      { path: 'project.md', sha: 'p1', text: PASSPORT },
+      { path: 'archive/backlog/2026-11-26-attachments.md', sha: 'a1', text: archived },
+    ]);
+    await app().syncDocs(store, NOW);
+    // The one deleted without an archived copy is not «closed»: nobody said how it ended.
+    expect(await store.listClosedTasks(new Date(NOW.getTime() - 1000))).toEqual([
+      { repo: REPO, id: '2026-11-26-attachments', title: 'Вложения после перезапуска', status: 'done', pr: 31, closedAt: NOW },
+    ]);
+  });
+
   it('empties a repository that has no docs folder', async () => {
     repoWith('d1', [{ path: 'project.md', sha: 'p1', text: PASSPORT }]);
     await app().syncDocs(store, NOW);
