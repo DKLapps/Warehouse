@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBacklogView, summarizeBacklog } from '@/lib/domain/backlog';
+import { buildBacklogView, daysTo, summarizeBacklog } from '@/lib/domain/backlog';
 import type { ProjectDoc } from '@/lib/domain/docs';
 import type { Project, Repo } from '@/lib/domain/types';
 import { NOW } from '../helpers/factories';
@@ -97,7 +97,7 @@ describe('summarizeBacklog', () => {
     const view = buildBacklogView(projects, repos, [passport, task('o/Platina', 'blocked', { 'needs-owner': 'iPhone' })], NOW);
     const s = summarizeBacklog(view);
     expect(s.ownerTasks).toHaveLength(1);
-    expect(s.byProject).toEqual({ p1: { stage: 'beta', open: 1, needsOwner: 1, inProgress: 0, ready: 0, ideas: 0 } });
+    expect(s.byProject).toEqual({ p1: { stage: 'beta', next: null, open: 1, needsOwner: 1, inProgress: 0, ready: 0, ideas: 0 } });
   });
 });
 
@@ -105,5 +105,27 @@ describe('passport links', () => {
   it('keeps only web addresses and flags', () => {
     const doc: ProjectDoc = { ...passport, fields: { ...passport.fields, links: { site: 'https://x', store: 'javascript:alert(1)', docs: 'http://y', testflight: true, odd: 'ftp://z' } } };
     expect(buildBacklogView(projects, repos, [doc], NOW).projects[0]!.passport!.links).toEqual({ site: 'https://x', docs: 'http://y', testflight: true });
+  });
+});
+
+describe('passport milestone', () => {
+  const next = (value: unknown) =>
+    buildBacklogView(projects, repos, [{ ...passport, fields: { ...passport.fields, next: value } }], NOW).projects[0]!.passport!.next;
+  it('reads the title and the date of the next milestone, and nothing it cannot use', () => {
+    expect(next({ title: ' Выпуск 1.2 ', date: '2026-12-20' })).toEqual({ title: 'Выпуск 1.2', date: '2026-12-20' });
+    expect(next({ title: 'Выпуск', date: 'скоро' })).toEqual({ title: 'Выпуск', date: null });
+    expect(next({ date: '2026-12-20' })).toBeNull();
+    expect(next('Выпуск')).toBeNull();
+    expect(next(undefined)).toBeNull();
+  });
+});
+
+describe('daysTo', () => {
+  it('counts whole days to a milestone, below zero once it passed', () => {
+    const now = new Date('2026-12-08T22:00:00Z');
+    expect(daysTo('2026-12-20', now)).toBe(12);
+    expect(daysTo('2026-12-08', now)).toBe(0);
+    expect(daysTo('2026-12-01', now)).toBe(-7);
+    expect(daysTo(null, now)).toBeNull();
   });
 });

@@ -47,6 +47,12 @@ describe('lint.py: the tree', () => {
     expect(lint({ 'docs/project.md': PASSPORT.replace('kind: ios-app', 'kind: game') }).out).toContain('ios-app, web, library, service');
     expect(lint({ 'docs/project.md': PASSPORT.replace('standard: 1', 'standard: one') }).out).toContain('[passport]');
     expect(lint({ 'docs/project.md': '# Sample\n' }).out).toContain('docs/project.md: [passport]');
+    const next = (lines: string) => lint({ 'docs/project.md': PASSPORT.replace('---\n# Sample', `${lines}\n---\n# Sample`) }).out;
+    expect(next('next: скоро')).toContain('next: нужны вложенные строки');
+    expect(next('next:\n  date: 2026-12-20')).toContain('next: нет title');
+    expect(next('next:\n  title: Выпуск\n  date: 20.12.2026')).toContain('next.date');
+    expect(next('next:\n  title: Выпуск\n  when: завтра')).toContain('неизвестное поле «when»');
+    expect(next('next:\n  title: Выпуск')).toBe('');
   });
 
   it('wants lowercase names joined by hyphens', () => {

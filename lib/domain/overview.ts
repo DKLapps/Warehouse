@@ -133,6 +133,8 @@ export interface ProjectCard {
   id: string | null;
   name: string;
   stage: string | null;
+  /** The milestone from the passport (`next:`). */
+  next: { title: string; date: string | null } | null;
   /** What waits for the owner here: requests from sessions and broken CI, by the board's items. */
   requests: number;
   broken: boolean;
@@ -157,6 +159,7 @@ export function projectCards(board: BoardResponse): ProjectCard[] {
       id: p.id,
       name: p.name,
       stage: docs?.stage ?? null,
+      next: docs?.next ?? null,
       requests: mine.filter((a) => a.level === 'request').length,
       broken: mine.some((a) => a.kind === 'ci_failed' || a.kind === 'main_red'),
       segments: docs

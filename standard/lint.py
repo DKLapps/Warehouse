@@ -28,7 +28,8 @@ FIELDS = {
     "plans": ["status", "kind", "created", "updated", "approved", "tasks"],
     "decisions": ["status", "decided", "by", "supersedes"],
 }
-PASSPORT_FIELDS = ["name", "stage", "kind", "platforms", "standard", "links"]
+PASSPORT_FIELDS = ["name", "stage", "kind", "platforms", "standard", "links", "next"]
+NEXT_FIELDS = ["title", "date"]
 
 
 def standard_version():
@@ -181,6 +182,7 @@ def public_tree(tree):
         item = {key: fields.get(key) for key in PASSPORT_FIELDS}
         item["platforms"] = item["platforms"] if isinstance(item["platforms"], list) else []
         item["links"] = item["links"] if isinstance(item["links"], dict) else {}
+        item["next"] = item["next"] if isinstance(item["next"], dict) else None
         item["title"] = title_of(project["body"])
         out["project"] = item
     for folder in KINDS:
@@ -290,6 +292,18 @@ def check_structure(root, tree, ignore):
                 bad("platforms: нужен список в скобках, например [ios]")
             if "links" in fields and not isinstance(fields["links"], dict):
                 bad("links: нужны вложенные строки «  ключ: значение»")
+            if "next" in fields:
+                nxt = fields["next"]
+                if not isinstance(nxt, dict):
+                    bad("next: нужны вложенные строки «  title: …» и, если есть срок, «  date: ГГГГ-ММ-ДД»")
+                else:
+                    for key in nxt:
+                        if key not in NEXT_FIELDS:
+                            bad("next: неизвестное поле «%s». Допустимы: %s" % (key, one_of(NEXT_FIELDS)))
+                    if not isinstance(nxt.get("title"), str) or not nxt.get("title").strip():
+                        bad("next: нет title — что это за веха")
+                    if "date" in nxt and not is_date(nxt["date"]):
+                        bad("next.date: «%s». Нужна дата ГГГГ-ММ-ДД" % nxt["date"])
 
     files = walk_docs(root, ignore)
     readme = read_text(os.path.join(docs, "README.md")) if os.path.isfile(os.path.join(docs, "README.md")) else None

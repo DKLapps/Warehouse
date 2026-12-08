@@ -20,7 +20,7 @@ describe('sync_block.py', () => {
     expect(text.startsWith(OWN)).toBe(true);
     expect(text).toContain(START);
     expect(text.trimEnd().endsWith(END)).toBe(true);
-    expect(text).toMatch(/Стандарт Warehouse, версия 1\./);
+    expect(text).toMatch(/Стандарт Warehouse, версия 2\./);
     expect(text).toContain('Статус: <состояние>');
   });
 

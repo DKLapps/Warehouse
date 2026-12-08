@@ -20,7 +20,7 @@ const doc = (repo: string, kind: ProjectDoc['kind'], id: string, title: string, 
   path: kind === 'project' ? 'docs/project.md' : `docs/${kind === 'task' ? 'backlog' : kind === 'plan' ? 'plans' : 'decisions'}/${id}.md`,
 });
 const DOCS: ProjectDoc[] = [
-  doc('dkicekeeper/Platina', 'project', 'project', 'Platina', 'beta', { stage: 'beta', kind: 'ios-app', links: { site: 'https://example.com/platina', testflight: true } }, 'Трекер трофеев PlayStation с ИИ-наставником.\n\nСейчас: 1.0 готова к отправке в App Store.'),
+  doc('dkicekeeper/Platina', 'project', 'project', 'Platina', 'beta', { stage: 'beta', kind: 'ios-app', links: { site: 'https://example.com/platina', testflight: true }, next: { title: '1.0 в App Store', date: new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10) } }, 'Трекер трофеев PlayStation с ИИ-наставником.\n\nСейчас: 1.0 готова к отправке в App Store.'),
   doc('dkicekeeper/Platina', 'task', '2026-11-26-app-store-submission', 'Этап 11: отправить 1.0 в App Store', 'blocked', { priority: 1, type: 'chore', size: 'm', 'needs-owner': 'шаги владельца в App Store Connect по чек-листу docs/app-store.md', updated: '2026-11-26' }, 'Зачем: страница заполнена, сборки загружены.\n\nГотово, когда:\n- версия отправлена на проверку.'),
   doc('dkicekeeper/Platina', 'task', '2026-11-26-cloudkit-production', 'Выкатить схему CloudKit в продакшен', 'ready', { priority: 2, type: 'chore', size: 's' }, 'Зачем: без схемы iCloud не сохраняет данные.'),
   doc('dkicekeeper/Platina', 'task', '2026-11-26-native-macos', 'Нативный macOS или Mac Catalyst', 'idea', { priority: 3, type: 'feature' }, 'Открытый вопрос плана приложения.'),
@@ -201,6 +201,9 @@ describe('the overview and projects with backlog data', () => {
     const row = page.getByTestId('project-row').first();
     await row.waitFor();
     expect(await row.textContent()).toContain('бета');
+    // The milestone under the name, overdue in red.
+    expect(await row.getByTestId('milestone').textContent()).toContain('1.0 в App Store');
+    expect(await row.getByTestId('milestone').textContent()).toContain('просрочена на 3 дн');
     expect(await row.getByRole('link').getAttribute('href')).toBe('/projects/p-platina');
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/projects-desktop.png`, fullPage: true });
@@ -214,6 +217,7 @@ describe('the overview and projects with backlog data', () => {
     await page.goto(`${BASE}/projects/p-platina`);
     await page.getByTestId('passport').waitFor();
     await expect.poll(() => page.getByTestId('task-row').count()).toBe(3);
+    expect(await page.getByTestId('passport').getByTestId('milestone').textContent()).toMatch(/^Веха: 1\.0 в App Store · .+ \(просрочена на 3 дн\)$/);
     // Only Platina's items, without the project chip on each.
     expect(await page.getByTestId('attention-row').count()).toBe(1);
     expect(await page.getByTestId('owner-task').count()).toBe(1);

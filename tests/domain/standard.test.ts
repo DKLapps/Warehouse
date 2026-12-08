@@ -171,7 +171,7 @@ describe('standardSummary', () => {
       projects: [
         {
           id: 'p-a', name: 'A', repos: ['o/a'], counts: { open: 0, needsOwner: 0, inProgress: 0, ready: 0, ideas: 0 }, tasks: [], plans: [], decisions: [],
-          passport: { title: 'A', stage: 'live', kind: null, platforms: [], links: {}, about: '' },
+          passport: { title: 'A', stage: 'live', kind: null, platforms: [], links: {}, next: null, about: '' },
         },
       ],
     };
