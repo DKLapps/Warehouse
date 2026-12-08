@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import type { QueueRowView } from '@/lib/domain/board';
+import type { ItemKind } from '@/lib/domain/attention';
 import { buildInbox, kpis, relatedOf, type BoardResponse, type InboxRow, type InboxTab } from '@/lib/domain/overview';
 import { cn } from '@/lib/utils';
 import { useBoardData, useWide, type Act } from './board-data';
@@ -279,6 +280,18 @@ function DetailHead({ row, description }: { row: InboxRow; description: string }
   );
 }
 
+/** The watchdog's notes: what they mean and where the owner goes to act on them. */
+const WATCH_HINT: Partial<Record<ItemKind, { text: string; label: string; href: (projectId: string | null) => string }>> = {
+  task_stalled: {
+    text: 'Задача «в работе», но её файл и её PR неделю не менялись: сессия могла бросить её молча.',
+    label: 'Открыть проект',
+    href: (id) => (id ? `/projects/${id}` : '/backlog'),
+  },
+  pr_stalled: { text: 'PR открыт, CI не красный и мержить нечего: работа на нём встала.', label: 'Открыть проект', href: (id) => (id ? `/projects/${id}` : '/projects') },
+  audit_due: { text: 'Аудит по гайдлайнам проводят раз в месяц: он находит то, что не видит линт.', label: 'Провести аудит', href: () => '/projects' },
+  standard_issues: { text: 'Проверки стандарта нашли замечания: что не так и как поправить — на странице проекта.', label: 'Что не так', href: (id) => (id ? `/projects/${id}` : '/projects') },
+};
+
 function ItemDetail({ board, row, onDone }: { board: BoardResponse; row: InboxRow; onDone: () => void }) {
   const { act } = useBoardData();
   const item = row.item!;
@@ -301,10 +314,14 @@ function ItemDetail({ board, row, onDone }: { board: BoardResponse; row: InboxRo
     facts.push({ label: 'Telegram', value: item.fresh ? 'ещё не отправлено' : 'отправлено' });
   }
   const runs = project?.runs.slice(0, 3) ?? [];
+  const hint = WATCH_HINT[item.kind];
 
   return (
     <>
-      <DetailHead row={row} description={item.level === 'note' ? 'Заметка: сервис разобрался сам, это для сведения.' : 'Нужно ваше решение или действие.'} />
+      <DetailHead
+        row={row}
+        description={hint ? hint.text : item.level === 'note' ? 'Заметка: сервис разобрался сам, это для сведения.' : 'Нужно ваше решение или действие.'}
+      />
       <div className="flex flex-col gap-5 px-4 pb-4">
         <div className="grid grid-cols-3 gap-2">
           {facts.slice(0, 3).map((f) => (
@@ -356,6 +373,11 @@ function ItemDetail({ board, row, onDone }: { board: BoardResponse; row: InboxRo
           </div>
         )}
         <div className="flex flex-wrap gap-2">
+          {hint && (
+            <a href={hint.href(project?.id ?? null)} className={buttonVariants({ variant: item.prUrl ? 'outline' : 'default', size: 'sm' })} data-testid="watch-link">
+              {hint.label}
+            </a>
+          )}
           {item.prUrl && (
             <a href={item.prUrl} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'default', size: 'sm' })}>
               Открыть PR

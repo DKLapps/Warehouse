@@ -152,6 +152,21 @@ describe('the owner’s overview', () => {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/overview-detail-desktop.png` });
   });
 
+  it('a watchdog note says what it means and leads to the project, under the tasks tab', async () => {
+    const stalled = { id: 'w1', level: 'note', kind: 'task_stalled', project: 'Tenra', text: 'задача в работе без движения: Пейволл', ageMin: 9 * 1440, fresh: true, sessionUrl: null, prUrl: null } as const;
+    const { page } = await signedIn({ ...BOARD, attention: [...BOARD.attention, stalled] });
+    await page.goto(BASE);
+    await page.getByTestId('attention-row').first().waitFor();
+    await page.getByRole('tab', { name: /Задачи/ }).click();
+    const row = page.getByTestId('attention-row').filter({ hasText: 'Пейволл' });
+    expect(await row.innerText()).toContain('задача стоит');
+    await row.getByRole('button').click();
+    const detail = page.getByTestId('detail');
+    await detail.waitFor();
+    expect(await detail.innerText()).toContain('неделю не менялись');
+    expect(await detail.getByTestId('watch-link').getAttribute('href')).toBe('/projects/p-tenra');
+  });
+
   it('says estimates with a tilde and the unknown with «~?»', async () => {
     const { page } = await signedIn(BOARD);
     await page.goto(BASE);

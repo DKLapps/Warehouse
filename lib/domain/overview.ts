@@ -42,9 +42,14 @@ export const KIND_LABEL: Record<ItemKind, string> = {
   main_red: 'main красный',
   metrics_trial_cost: 'реклама',
   manager_failed: 'менеджер',
+  task_stalled: 'задача стоит',
+  pr_stalled: 'PR стоит',
+  audit_due: 'аудит',
+  standard_issues: 'стандарт',
 };
 
-const tabOf = (kind: ItemKind): InboxTab => (kind.startsWith('session_') ? 'sessions' : 'prs');
+const TASK_KINDS = new Set<ItemKind>(['task_stalled', 'audit_due', 'standard_issues']);
+const tabOf = (kind: ItemKind): InboxTab => (kind.startsWith('session_') ? 'sessions' : TASK_KINDS.has(kind) ? 'tasks' : 'prs');
 
 /** Whole days from a task's `updated` day to today's (UTC) date; null without a readable day. */
 function daysSince(day: string | null, now: Date): number | null {

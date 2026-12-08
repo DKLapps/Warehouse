@@ -12,7 +12,11 @@ export type ItemKind =
   | 'ci_failed'
   | 'main_red'
   | 'metrics_trial_cost'
-  | 'manager_failed';
+  | 'manager_failed'
+  | 'task_stalled'
+  | 'pr_stalled'
+  | 'audit_due'
+  | 'standard_issues';
 
 /** request: the owner was asked, or something is broken. note: the service worked it out itself. */
 export type ItemLevel = 'request' | 'note';
