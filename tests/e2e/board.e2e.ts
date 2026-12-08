@@ -113,6 +113,20 @@ describe('the owner’s overview', () => {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/overview-${name}-light.png`, fullPage: true });
   });
 
+  it('a long list shows its first rows and the rest on request, the queue stays below', async () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ ...BOARD.attention[1]!, id: `m${i}`, text: `просьба ${i}` }));
+    const { page } = await signedIn({ ...BOARD, attention: many }, { width: 1280, height: 900 });
+    await page.goto(BASE);
+    await page.getByTestId('attention-row').first().waitFor();
+    expect(await page.getByTestId('attention-row').count()).toBe(6);
+    await page.getByRole('button', { name: 'Показать все: 9' }).click();
+    expect(await page.getByTestId('attention-row').count()).toBe(9);
+    await page.getByRole('button', { name: 'Свернуть' }).click();
+    expect(await page.getByTestId('attention-row').count()).toBe(6);
+    // The queue's number at the top leads to the queue.
+    expect(await page.getByTestId('kpi-queue').locator('xpath=..').getAttribute('href')).toBe('#queue');
+  });
+
   it('the tabs narrow the list to sessions or to PRs', async () => {
     const { page } = await signedIn(BOARD);
     await page.goto(BASE);

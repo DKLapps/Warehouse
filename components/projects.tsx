@@ -7,9 +7,13 @@ import { cn } from '@/lib/utils';
 import { useBoardData } from './board-data';
 import { duration, plural, stageLabel } from './format';
 import { Chip, EmptyRow, Notice, Page, link } from './page';
-import { Card, CardContent } from './ui/card';
+import { Card } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
+/**
+ * All projects side by side, a row each: what waits for the owner, the tasks, CI and how recently
+ * anything happened. A row opens the project's own page; the sidebar lists the same pages.
+ */
 export function Projects() {
   const { board, offline } = useBoardData();
   const cards = board ? projectCards(board) : [];
@@ -18,26 +22,74 @@ export function Projects() {
       {board?.warnings.map((w) => (
         <Notice key={w}>{w}</Notice>
       ))}
-      {!board && !offline && (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-44 rounded-xl" />
-          ))}
-        </div>
-      )}
+      {!board && !offline && <Skeleton className="h-64 w-full rounded-xl" />}
       {board && cards.length === 0 && (
         <Card>
           <EmptyRow>Проектов пока нет: они появятся, когда приложение GitHub сообщит о репозиториях.</EmptyRow>
         </Card>
       )}
       {board && cards.length > 0 && (
-        <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {cards.map((c, i) => (
-            <ProjectCardView key={c.id ?? 'none'} card={c} project={board.projects[i]!} />
-          ))}
-        </div>
+        <Card size="sm" className="gap-0 py-0">
+          <div
+            aria-hidden
+            className="hidden border-b px-4 py-2 text-xs text-muted-foreground md:grid md:grid-cols-[minmax(10rem,1.2fr)_6rem_minmax(12rem,2fr)_7rem_7rem_6rem] md:gap-4"
+          >
+            <span>Проект</span>
+            <span>Ждёт вас</span>
+            <span>Задачи</span>
+            <span>CI</span>
+            <span>Сессии · PR</span>
+            <span>Активность</span>
+          </div>
+          <ul className="divide-y divide-border">
+            {cards.map((c) => (
+              <ProjectRow key={c.id ?? 'none'} card={c} />
+            ))}
+          </ul>
+        </Card>
       )}
     </Page>
+  );
+}
+
+function ProjectRow({ card: c }: { card: ProjectCard }) {
+  const cells = (
+    <>
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="truncate font-medium">{c.name}</span>
+        {c.stage && <span className="text-xs text-muted-foreground">{stageLabel(c.stage)}</span>}
+      </span>
+      <span>
+        {c.requests > 0 ? <Chip tone="strong">{c.requests}</Chip> : <span className="text-xs text-muted-foreground md:text-sm">нет</span>}
+        <span className="text-xs text-muted-foreground md:hidden"> ждёт вас</span>
+      </span>
+      <span data-testid="project-docs" className="min-w-0">
+        {c.segments ? (
+          <TaskBar segments={c.segments} total={c.openTasks} />
+        ) : (
+          <span className="text-xs text-muted-foreground">{c.id ? 'документов по стандарту нет' : ''}</span>
+        )}
+      </span>
+      <span className={cn('text-xs md:text-sm', c.broken ? 'text-destructive' : 'text-muted-foreground')}>{c.broken ? 'красный' : 'в порядке'}</span>
+      <span className="text-xs tabular-nums text-muted-foreground md:text-sm">
+        {c.sessions}
+        {c.sessionsWorking > 0 && ` (${c.sessionsWorking} работает)`} · {c.prs} PR
+      </span>
+      <span className="text-xs text-muted-foreground md:text-sm">{c.lastActivityMin === null ? 'нет' : `${duration(c.lastActivityMin)} назад`}</span>
+    </>
+  );
+  const grid =
+    'grid grid-cols-2 items-center gap-x-4 gap-y-2 px-4 py-3 text-sm md:grid-cols-[minmax(10rem,1.2fr)_6rem_minmax(12rem,2fr)_7rem_7rem_6rem] [&>*:first-child]:col-span-2 md:[&>*:first-child]:col-span-1 [&>*:nth-child(3)]:col-span-2 md:[&>*:nth-child(3)]:col-span-1';
+  return (
+    <li data-testid="project-row">
+      {c.id ? (
+        <Link href={`/projects/${encodeURIComponent(c.id)}`} className={cn(grid, 'hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none')}>
+          {cells}
+        </Link>
+      ) : (
+        <div className={grid}>{cells}</div>
+      )}
+    </li>
   );
 }
 
@@ -50,80 +102,24 @@ const SEGMENTS: { key: keyof TaskSegments; label: string; tone: string }[] = [
 ];
 
 function TaskBar({ segments, total }: { segments: TaskSegments; total: number }) {
-  if (total === 0) return <p className="text-xs text-muted-foreground">Открытых задач нет.</p>;
+  if (total === 0) return <span className="text-xs text-muted-foreground">открытых задач нет</span>;
   const parts = SEGMENTS.filter((s) => segments[s.key] > 0);
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+    <span className="flex flex-col gap-1">
+      <span className="flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
         {parts.map((s) => (
           <span key={s.key} className={cn('h-full first:rounded-l-full last:rounded-r-full', s.tone)} style={{ flexGrow: segments[s.key] }} />
         ))}
-      </div>
-      <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+      </span>
+      <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{plural(total, ['задача', 'задачи', 'задач'])}</span>
         {parts.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1">
-            <span className={cn('size-2 rounded-full', s.tone)} aria-hidden />
+          <span key={s.key}>
             {s.label} {segments[s.key]}
           </span>
         ))}
-      </p>
-    </div>
-  );
-}
-
-function ProjectCardView({ card: c, project }: { card: ProjectCard; project: ProjectView }) {
-  return (
-    <Card size="sm" data-testid="project-row" className="gap-0 py-0">
-      <CardContent className="flex flex-col gap-3 py-4">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <h2 className="mr-auto text-base font-medium">
-            {c.id ? (
-              <Link href={`/backlog?project=${encodeURIComponent(c.id)}`} className="hover:underline">
-                {c.name}
-              </Link>
-            ) : (
-              c.name
-            )}
-          </h2>
-          {c.stage && <Chip tone="plain">{stageLabel(c.stage)}</Chip>}
-          {c.broken && <Chip tone="plain">CI красный</Chip>}
-          {c.requests > 0 && <Chip tone="strong">ждёт вас: {c.requests}</Chip>}
-        </div>
-        {c.segments ? (
-          <div data-testid="project-docs" className="flex flex-col gap-1">
-            <Link href={`/backlog?project=${encodeURIComponent(c.id ?? '')}`} className={cn('text-sm', link)}>
-              {plural(c.openTasks, ['задача', 'задачи', 'задач'])}
-            </Link>
-            <TaskBar segments={c.segments} total={c.openTasks} />
-          </div>
-        ) : (
-          c.id && <p className="text-xs text-muted-foreground">Документов по стандарту нет.</p>
-        )}
-        <dl className="grid grid-cols-3 gap-2 border-t pt-3 text-xs">
-          <div>
-            <dt className="text-muted-foreground">Сессии</dt>
-            <dd className="text-sm font-medium tabular-nums">
-              {c.sessions}
-              {c.sessionsWorking > 0 && <span className="font-normal text-muted-foreground"> · {c.sessionsWorking} работает</span>}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">PR</dt>
-            <dd className="text-sm font-medium tabular-nums">{c.prs}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Активность</dt>
-            <dd className="text-sm font-medium">{c.lastActivityMin === null ? 'нет' : `${duration(c.lastActivityMin)} назад`}</dd>
-          </div>
-        </dl>
-        {project.sessions.length + project.prs.length + project.runs.length > 0 && (
-          <details className="text-sm">
-            <summary className="cursor-pointer text-xs text-muted-foreground">Сессии, PR и сборки</summary>
-            <ProjectBody project={project} />
-          </details>
-        )}
-      </CardContent>
-    </Card>
+      </span>
+    </span>
   );
 }
 
@@ -149,9 +145,10 @@ const STATE: Record<string, string> = {
   unknown: 'без статуса',
 };
 
-function ProjectBody({ project: p }: { project: ProjectView }) {
+/** The project's sessions, open PRs and recent builds. */
+export function ProjectBody({ project: p }: { project: ProjectView }) {
   return (
-    <div className="flex flex-col gap-3 pt-3">
+    <div className="flex flex-col gap-3 px-3 py-3">
       {p.sessions.length > 0 && (
         <ul className="space-y-1.5">
           {p.sessions.map((s) => (
