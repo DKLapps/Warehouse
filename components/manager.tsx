@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { TaskRow } from '@/lib/domain/backlog';
 import { launchPrompt } from '@/lib/domain/manager';
 import { duration } from './format';
-import { openClaude } from './open-claude';
+import { HandOffText, useHandOff } from './hand-off';
 import { Chip, EmptyRow, Section, SmallButton, link } from './page';
 
 type LaunchRow = { id: string; repo: string; taskId: string; title: string; status: string; startedAt: string | null; claimedAt: string | null; sessionId: string | null };
@@ -36,7 +36,7 @@ async function act(body: unknown): Promise<string | null> {
 export function ManagerBlock({ manager: m, onChanged }: { manager: ManagerData; onChanged: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ text: string; web: string | null } | null>(null);
+  const { notice, handOff } = useHandOff();
   const [now] = useState(() => Date.now());
   const ago = (iso: string | null) => (iso ? `${duration(Math.max(0, Math.round((now - Date.parse(iso)) / 60_000)))} назад` : '');
 
@@ -49,15 +49,7 @@ export function ManagerBlock({ manager: m, onChanged }: { manager: ManagerData; 
 
   // Everything the browser allows only in the click itself happens first: the clipboard and the app.
   const launch = (key: string, t: TaskRow) => {
-    const prompt = launchPrompt(t);
-    void navigator.clipboard?.writeText(prompt).catch(() => {});
-    const where = openClaude(prompt, (web) =>
-      setNotice({ text: 'Claude Desktop не открылся. Задание скопировано: вставьте его в новую сессию.', web }),
-    );
-    setNotice({
-      text: where === 'web' ? 'Задание скопировано: вставьте его в новую сессию Claude.' : 'Задание скопировано и открыто в Claude Desktop.',
-      web: null,
-    });
+    handOff(launchPrompt(t));
     void run(key, { action: 'launch', repo: t.repo, taskId: t.id });
   };
 
@@ -72,19 +64,7 @@ export function ManagerBlock({ manager: m, onChanged }: { manager: ManagerData; 
     >
       <div className="flex flex-col divide-y divide-border text-sm" data-testid="manager">
         {error && <p className="px-3 py-2 text-destructive">{error}</p>}
-        {notice && (
-          <p className="px-3 py-2 text-muted-foreground" data-testid="manager-notice">
-            {notice.text}
-            {notice.web && (
-              <>
-                {' '}
-                <a href={notice.web} target="_blank" rel="noreferrer" className={link}>
-                  Открыть Claude в браузере
-                </a>
-              </>
-            )}
-          </p>
-        )}
+        {notice && <HandOffText notice={notice} testid="manager-notice" />}
         {m.mode === 'off' && <EmptyRow>Менеджер выключен: включите его в настройках.</EmptyRow>}
 
         {[...m.running.map((l) => ({ l, held: false })), ...m.held.map((l) => ({ l, held: true }))].map(({ l, held }) => (

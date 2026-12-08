@@ -240,6 +240,13 @@ alter table settings add column revenuecat_projects text not null default '{}'
  * The manager's launches: the owner's approvals and put-offs, and the sessions started on tasks.
  * One live launch per task at most, enforced here, not only in code: two executors may claim at once.
  */
+// What the service last saw of the standard in each repository (lib/domain/standard.ts). The docs
+// trees are read anew once, so the date of the last audit summary is found in them.
+const REPO_STANDARD = `
+alter table repos add column standard jsonb;
+update repos set docs_tree_sha = null
+`;
+
 const MANAGER = `
 create table manager_launches (
   id text primary key default gen_random_uuid()::text,
@@ -272,6 +279,7 @@ export const MIGRATIONS: Migration[] = [
   { name: '0005_repo_github_id', sql: REPO_GITHUB_ID },
   { name: '0006_metrics', sql: METRICS },
   { name: '0007_manager', sql: MANAGER },
+  { name: '0008_repo_standard', sql: REPO_STANDARD },
 ];
 
 const TAG = '$wh_migration$';

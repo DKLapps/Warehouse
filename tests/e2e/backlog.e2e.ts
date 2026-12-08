@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { buildBacklogView, summarizeBacklog } from '@/lib/domain/backlog';
+import { standardSummary, type RepoStandard } from '@/lib/domain/standard';
 import type { ProjectDoc } from '@/lib/domain/docs';
 import { BOARD } from './fixture';
 import { BASE } from './setup';
@@ -25,7 +26,7 @@ const DOCS: ProjectDoc[] = [
   doc('dkicekeeper/Platina', 'task', '2026-11-26-native-macos', 'Нативный macOS или Mac Catalyst', 'idea', { priority: 3, type: 'feature' }, 'Открытый вопрос плана приложения.'),
   doc('dkicekeeper/Platina', 'plan', '2026-11-25-platina-1.1', 'Platina 1.1 Implementation Plan', 'in-progress', { kind: 'plan', approved: '2026-11-25', tasks: ['a', 'b'] }, ''),
   doc('dkicekeeper/Platina', 'decision', '2026-11-23-less-glass', 'Стекло', 'active', { decided: '2026-11-23', by: 'owner' }, 'Решение: меньше Liquid Glass, карточки и секции серой заливкой.'),
-  doc('dkicekeeper/Tenra', 'task', '2026-11-26-a-very-long-identifier-that-must-not-push-the-page-sideways', 'Сетевой секрет REPORT_TOKEN в окружении Tenra, без которого сессии этого проекта не видны на панели диспетчерской', 'blocked', { priority: 1, 'needs-owner': 'в любой сессии Tenra попросить сетевой секрет для warehouse-henna-pi.vercel.app и вставить значение' }, 'Зачем: хук молчит.'),
+  doc('dkicekeeper/Tenra', 'task', '2026-11-26-a-very-long-identifier-that-must-not-push-the-page-sideways', 'Сетевой секрет REPORT_TOKEN в окружении Tenra, без которого сессии этого проекта не видны на панели диспетчерской', 'blocked', { priority: 1, 'needs-owner': 'в любой сессии Tenra попросить сетевой секрет для warehouse-henna-pi.vercel.app и вставить значение' }, 'Зачем: хук молчит (SES-1).'),
   doc('dkicekeeper/Tenra', 'task', '2026-11-26-assistant-performance', 'Assistant performance', 'in-progress', { priority: 2, branch: 'claude/assistant-performance-with-a-long-branch-name-x7', pr: 170 }, 'Full-resolution photo decode on the main thread.'),
 ];
 const VIEW = buildBacklogView(projects, repos, DOCS, new Date());
@@ -41,6 +42,19 @@ const MANAGER = {
   skipped: [{ task: { ...cloudkit, id: '2026-11-26-other', title: 'Другая' }, reason: 'ждёт очередь macOS' }],
   startedToday: 1,
 };
+const KEPT: RepoStandard = {
+  checkedAt: new Date().toISOString(),
+  workflow: 'current',
+  lint: { state: 'success', url: 'https://github.com/dkicekeeper/Platina/actions/runs/7', at: null },
+  sync: { state: 'success', url: 'https://github.com/dkicekeeper/Platina/actions/runs/8', at: null },
+  block: 'present',
+  claudeSha: 'c',
+  lastAudit: '2026-11-28',
+};
+const STANDARD = standardSummary(projects, repos, [
+  { repo: 'dkicekeeper/Platina', standard: KEPT },
+  { repo: 'dkicekeeper/Tenra', standard: { ...KEPT, block: 'missing', lastAudit: null } },
+], VIEW, 'dkicekeeper/Warehouse');
 const BACKLOG = { ...VIEW, syncedAt: new Date(Date.now() - 3 * 60_000).toISOString(), manager: MANAGER };
 
 let browser: Browser;
@@ -65,9 +79,24 @@ async function signedIn(o: { width?: number; height?: number; dark?: boolean; sc
   await context.setExtraHTTPHeaders({ cookie: '__Host-wh_session=x' });
   const page = await context.newPage();
   await page.route('**/api/backlog', (route) => route.fulfill({ json: BACKLOG }));
-  await page.route('**/api/board', (route) => route.fulfill({ json: { ...BOARD, backlog: summarizeBacklog(VIEW) } }));
+  await page.route('**/api/board', (route) => route.fulfill({ json: { ...BOARD, backlog: summarizeBacklog(VIEW), standard: STANDARD } }));
   return page;
 }
+// Links the page follows by a click of its own: recorded instead of opened.
+const recordLinks = (page: Page) =>
+  page.addInitScript(() => {
+    const w = window as unknown as { __opened: string[] };
+    w.__opened = [];
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      w.__opened.push(this.href);
+    };
+    window.open = (url?: string | URL) => {
+      w.__opened.push(String(url));
+      return null;
+    };
+  });
+const opened = (page: Page) => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 describe('a stranger', () => {
@@ -208,6 +237,46 @@ describe('the overview and projects with backlog data', () => {
     await expect.poll(() => seen('task-row').count()).toBe(2);
   });
 
+  it('the projects table says how each project keeps to the standard, and when the last audit was', async () => {
+    const page = await signedIn({ width: 1280, height: 900 });
+    await recordLinks(page);
+    await page.goto(`${BASE}/projects`);
+    await page.getByTestId('project-standard').first().waitFor();
+    expect(await page.getByTestId('project-standard').allTextContents()).toEqual(['соблюдается', '3 замечания']);
+    expect(await page.getByTestId('last-audit').textContent()).toBe('последний аудит: 2026-11-28');
+    await page.getByRole('button', { name: 'Провести аудит' }).click();
+    await page.getByTestId('audit-notice').waitFor();
+    expect((await opened(page))[0]).toContain('claude://code/new?q=');
+    expect(decodeURIComponent((await opened(page))[0]!)).toContain('standard/guides/audit.md');
+  });
+
+  it('a project page lists what fails, how to fix it, the departures, and hands it all to Claude', async () => {
+    const page = await signedIn({ width: 1280, height: 900, scale: SHOTS ? 2 : 1 });
+    await recordLinks(page);
+    await page.goto(`${BASE}/projects/p-tenra`);
+    const standard = page.getByTestId('standard');
+    await standard.waitFor();
+    const text = await standard.innerText();
+    expect(text).toContain('есть замечания');
+    expect(text).toContain('Блок правил в CLAUDE.md');
+    expect(text).toContain('Run workflow');
+    expect(await page.getByTestId('standard-deviations').innerText()).toContain('SES-1');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/project-standard.png`, fullPage: true });
+    await standard.getByRole('button', { name: 'Поручить Claude' }).click();
+    await page.getByTestId('standard-notice').waitFor();
+    const prompt = decodeURIComponent((await opened(page))[0]!);
+    expect(prompt).toContain('Приведи проект Tenra');
+    expect(prompt).toContain('dkicekeeper/Tenra');
+  });
+
+  it('a project that keeps to the standard has nothing to hand over', async () => {
+    const page = await signedIn({ width: 1280, height: 900 });
+    await page.goto(`${BASE}/projects/p-platina`);
+    await page.getByTestId('standard').waitFor();
+    expect(await page.getByTestId('standard').innerText()).toContain('соблюдается');
+    expect(await page.getByRole('button', { name: 'Поручить Claude' }).count()).toBe(0);
+  });
+
   it('says so about a project it does not know', async () => {
     const page = await signedIn();
     await page.goto(`${BASE}/projects/p-nothing`);
@@ -216,20 +285,6 @@ describe('the overview and projects with backlog data', () => {
 });
 
 describe('the manager', () => {
-  // Links the page follows by a click of its own: recorded instead of opened.
-  const recordLinks = (page: Page) =>
-    page.addInitScript(() => {
-      const w = window as unknown as { __opened: string[] };
-      w.__opened = [];
-      HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
-        w.__opened.push(this.href);
-      };
-      window.open = (url?: string | URL) => {
-        w.__opened.push(String(url));
-        return null;
-      };
-    });
-  const opened = (page: Page) => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
   const launched = async (page: Page, posts: unknown[]) => {
     await context!.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
     await page.route('**/api/manager/action', (route) => {

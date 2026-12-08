@@ -1,7 +1,8 @@
 import { createSign } from 'node:crypto';
 import { registerRepo, saveJob, savePr, saveRun } from '@/lib/ingest/github';
 import { docKindOf, parseDoc, type ProjectDoc } from '@/lib/domain/docs';
-import type { Store } from '@/lib/store/store';
+import { STANDARD_REPO, blockState, pickRuns, type RepoStandard } from '@/lib/domain/standard';
+import type { DocsState, Store } from '@/lib/store/store';
 
 const API = 'https://api.github.com';
 const SESSION_TRAILER = /Claude-Session:\s*https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
@@ -46,6 +47,19 @@ interface RepoInfo {
 
 const b64 = (v: string | Buffer) => Buffer.from(v).toString('base64url');
 
+/** A refusal from GitHub, with its status: a 404 is an answer ("there is no such file"). */
+class GithubError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** The audit summaries the standard asks for (`standard/guides/audit.md`, AUD-4), by their dates. */
+const AUDIT = /^archive\/audit-(\d{4}-\d{2}-\d{2})\.md$/;
+
 export function createGithubApp(config: {
   appId: string;
   privateKey: string;
@@ -80,7 +94,7 @@ export function createGithubApp(config: {
       } catch {
         /* not JSON */
       }
-      throw new Error(`GitHub ${method} ${path.split('?')[0]} → ${res.status} ${message}`.trim());
+      throw new GithubError(`GitHub ${method} ${path.split('?')[0]} → ${res.status} ${message}`.trim(), res.status);
     }
     if (res.status === 204 || res.status === 202) return undefined as T;
     return (await res.json()) as T;
@@ -99,6 +113,16 @@ export function createGithubApp(config: {
     }
     installations = out;
     return out;
+  }
+
+  /** The same call, with null for a 404. */
+  async function callOrNull<T>(method: string, path: string, token: string): Promise<T | null> {
+    try {
+      return await call<T>(method, path, token);
+    } catch (err) {
+      if (err instanceof GithubError && err.status === 404) return null;
+      throw err;
+    }
   }
 
   async function tokenFor(repo: string): Promise<string> {
@@ -182,22 +206,34 @@ export function createGithubApp(config: {
     return drift;
   }
 
-  /** Returns whether anything changed. */
-  async function syncRepoDocs(store: Store, repo: string, branch: string, known: string | null, token: string, now: Date): Promise<boolean> {
-    const root = await call<{ tree: TreeEntry[] }>('GET', `/repos/${repo}/git/trees/${encodeURIComponent(branch)}`, token);
-    const docsSha = root.tree.find((e) => e.path === 'docs' && e.type === 'tree')?.sha ?? NO_DOCS;
+  /**
+   * Returns whether anything changed, and the date of the newest audit summary when it read the
+   * docs tree (undefined when the tree was the same and was not listed).
+   */
+  async function syncRepoDocs(
+    store: Store,
+    repo: string,
+    root: TreeEntry[],
+    known: string | null,
+    token: string,
+    now: Date,
+  ): Promise<{ changed: boolean; audit?: string | null }> {
+    const docsSha = root.find((e) => e.path === 'docs' && e.type === 'tree')?.sha ?? NO_DOCS;
     const before = await store.listRepoDocs(repo);
     if (docsSha === known) {
       await store.replaceRepoDocs(repo, before, docsSha, now);
-      return false;
+      return { changed: false };
     }
     const docs: ProjectDoc[] = [];
+    let audit: string | null = null;
     if (docsSha !== NO_DOCS) {
       const tree = await call<{ tree: TreeEntry[]; truncated?: boolean }>('GET', `/repos/${repo}/git/trees/${docsSha}?recursive=1`, token);
       // A cut-short listing would read as "the rest was deleted".
       if (tree.truncated) throw new Error('GitHub отдал дерево docs не целиком');
       const have = new Map(before.map((d) => [d.path, d]));
       for (const entry of tree.tree) {
+        const date = AUDIT.exec(entry.path)?.[1];
+        if (date && (audit === null || date > audit)) audit = date;
         const path = `docs/${entry.path}`;
         if (entry.type !== 'blob' || !docKindOf(path)) continue;
         const same = have.get(path);
@@ -212,7 +248,48 @@ export function createGithubApp(config: {
       }
     }
     await store.replaceRepoDocs(repo, docs, docsSha, now);
-    return true;
+    return { changed: true, audit };
+  }
+
+  /**
+   * What the repository shows of the standard: its copy of the workflow against Warehouse's, the
+   * workflow's last lint and block refresh, the rules block in CLAUDE.md. Three or four calls;
+   * CLAUDE.md is read only when it changed since the last check.
+   */
+  async function readStandard(
+    state: DocsState,
+    root: TreeEntry[],
+    token: string,
+    expectedWorkflow: string | null,
+    audit: string | null | undefined,
+    now: Date,
+  ): Promise<RepoStandard> {
+    const { repo, defaultBranch: branch } = state;
+    const prev = state.standard;
+    const claude = root.find((e) => e.path === 'CLAUDE.md' && e.type === 'blob') ?? null;
+    let block: RepoStandard['block'] = 'missing';
+    if (claude && prev?.claudeSha === claude.sha) block = prev.block;
+    else if (claude) {
+      const b = await call<{ content: string; encoding: string }>('GET', `/repos/${repo}/git/blobs/${claude.sha}`, token);
+      block = blockState(Buffer.from(b.content, b.encoding === 'base64' ? 'base64' : 'utf8').toString('utf8'));
+    }
+    const ref = encodeURIComponent(branch);
+    const wf = await callOrNull<{ sha: string }>('GET', `/repos/${repo}/contents/.github/workflows/standard.yml?ref=${ref}`, token);
+    const runs = wf
+      ? ((await callOrNull<{ workflow_runs: Parameters<typeof pickRuns>[0] }>(
+          'GET',
+          `/repos/${repo}/actions/workflows/standard.yml/runs?branch=${ref}&per_page=30`,
+          token,
+        ))?.workflow_runs ?? [])
+      : [];
+    return {
+      checkedAt: now.toISOString(),
+      workflow: !wf ? 'missing' : expectedWorkflow === null || wf.sha === expectedWorkflow ? 'current' : 'outdated',
+      ...pickRuns(runs),
+      block,
+      claudeSha: claude?.sha ?? null,
+      lastAudit: audit === undefined ? (prev?.lastAudit ?? null) : audit,
+    };
   }
 
   return {
@@ -222,12 +299,23 @@ export function createGithubApp(config: {
       const failures: string[] = [];
       let read = 0;
       let changed = 0;
+      // The workflow every project carries a copy of; unknown when Warehouse is not installed.
+      const own = tokens.get(STANDARD_REPO);
+      const expectedWorkflow = own
+        ? ((await callOrNull<{ sha: string }>('GET', `/repos/${STANDARD_REPO}/contents/standard/workflow.yml`, own).catch(() => null))?.sha ?? null)
+        : null;
       for (const state of await store.listDocsState()) {
         const token = tokens.get(state.repo);
         if (!token || (!state.dirty && !opts.all)) continue;
         try {
           read++;
-          if (await syncRepoDocs(store, state.repo, state.defaultBranch, state.treeSha, token, now)) changed++;
+          const root = await call<{ tree: TreeEntry[] }>('GET', `/repos/${state.repo}/git/trees/${encodeURIComponent(state.defaultBranch)}`, token);
+          const docs = await syncRepoDocs(store, state.repo, root.tree, state.treeSha, token, now);
+          if (docs.changed) changed++;
+          // The docs are read; a check of the standard that fails waits for the next read.
+          await readStandard(state, root.tree, token, expectedWorkflow, docs.audit, now)
+            .then((standard) => store.saveRepoStandard(state.repo, standard))
+            .catch(() => {});
         } catch (err) {
           failures.push(`${state.repo}: ${err instanceof Error ? err.message : String(err)}`);
           // Not again in a minute: the next full read tries it, and the board says why meanwhile.

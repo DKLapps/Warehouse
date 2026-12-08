@@ -1,4 +1,5 @@
 import type { Launch } from '@/lib/domain/manager';
+import type { RepoStandard } from '@/lib/domain/standard';
 import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
 export interface LaunchTask {
@@ -36,6 +37,8 @@ export interface DocsState {
   treeSha: string | null;
   dirty: boolean;
   syncedAt: Date | null;
+  /** What the last check of the standard found; null until the first one. */
+  standard: RepoStandard | null;
 }
 
 export type SessionPatch = Partial<Omit<Session, 'id'>> & { id: string };
@@ -134,7 +137,10 @@ export interface Store {
   moveRepo(fullName: string, projectId: string): Promise<void>;
 
   /** Every record of the project standard read so far, all repositories. */
-  /** `bodies: false` leaves the text out (empty `body`): for the summaries read on every poll. */
+  /**
+   * `bodies: false` leaves the text out, all but the rule numbers it cites ("DOC-2 REL-7"): for the
+   * summaries read on every poll.
+   */
   listDocs(opts?: { bodies?: boolean }): Promise<ProjectDoc[]>;
   listRepoDocs(repo: string): Promise<ProjectDoc[]>;
   /** The whole set a repository holds now: what is not in it is gone. Clears the "read again" mark. */
@@ -142,6 +148,7 @@ export interface Store {
   /** Asks for the repository's docs to be read at the next tick; `false` takes the request back. */
   markDocsDirty(repo: string, dirty?: boolean): Promise<void>;
   listDocsState(): Promise<DocsState[]>;
+  saveRepoStandard(repo: string, standard: RepoStandard): Promise<void>;
 
   touchSource(source: SourceName, at: Date, ok: boolean, note?: string | null): Promise<void>;
   /** Writes days of metrics; a day already stored for the same app, source and metric is replaced. */
