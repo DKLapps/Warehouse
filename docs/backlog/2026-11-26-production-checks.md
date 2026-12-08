@@ -1,10 +1,11 @@
 ---
-status: ready
+status: in-progress
 type: chore
 priority: 2
 size: m
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-12-08
+branch: claude/determined-darwin-3rjqlq
 ---
 # Проверить на боевом сервисе то, что ещё не наблюдалось
 
