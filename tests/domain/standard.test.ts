@@ -108,6 +108,15 @@ describe('standardReport', () => {
     expect(r.state).toBe('ok');
   });
 
+  it('asks nothing of the second repository of a project that has neither the workflow nor a CLAUDE.md', () => {
+    const assets: RepoStandard = { ...good, workflow: 'missing', block: 'missing', claudeSha: null, lint: { state: 'none', url: null, at: null }, sync: { state: 'none', url: null, at: null } };
+    const r = standardReport({ repos: [repo(good), repo(assets, 'o/assets')], hasPassport: true, tasks: [], standardRepo: 'o/warehouse' });
+    expect(r.state).toBe('ok');
+    expect(r.checks.some((c) => c.repo === 'o/assets')).toBe(false);
+    // Alone, the same repository is a project that does not keep to the standard.
+    expect(standardReport({ repos: [repo(assets)], hasPassport: true, tasks: [], standardRepo: 'o/warehouse' }).state).toBe('issues');
+  });
+
   it('says it does not know yet when nothing was checked', () => {
     const r = standardReport({ repos: [repo(null)], hasPassport: true, tasks: [], standardRepo: 'o/warehouse' });
     expect(r.state).toBe('unknown');

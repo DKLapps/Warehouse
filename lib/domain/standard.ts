@@ -157,6 +157,12 @@ function repoChecks(repo: string, s: RepoStandard | null, standardRepo: string):
   return out;
 }
 
+/**
+ * One of several repositories of a project that has neither the workflow nor a CLAUDE.md (assets,
+ * a site's images): it holds no work of its own, so the standard does not ask anything of it.
+ */
+const satellite = (s: RepoStandard | null, repos: number) => repos > 1 && !!s && s.workflow === 'missing' && s.claudeSha === null;
+
 export function standardReport(input: {
   repos: { fullName: string; defaultBranch: string; standard: RepoStandard | null }[];
   hasPassport: boolean;
@@ -173,7 +179,7 @@ export function standardReport(input: {
       fix: input.hasPassport ? null : 'Заполнить docs/project.md по шаблону standard/template/ из Warehouse',
       url: null,
     },
-    ...input.repos.flatMap((r) => repoChecks(r.fullName, r.standard, input.standardRepo)),
+    ...input.repos.filter((r) => !satellite(r.standard, input.repos.length)).flatMap((r) => repoChecks(r.fullName, r.standard, input.standardRepo)),
   ];
   const deviations = input.tasks
     .filter((t) => t.status !== 'idea')
