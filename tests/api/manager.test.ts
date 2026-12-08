@@ -110,6 +110,34 @@ describe('POST /api/manager/action', () => {
   });
 });
 
+describe('the owner launches a task', () => {
+  it('records it as started and gives the prompt; twice is taken; a taken or unknown task is refused', async () => {
+    const res = await action({ action: 'launch', repo: REPO, taskId: '2026-11-26-stale-doc-paths' });
+    expect(res.status).toBe(200);
+    const { prompt } = (await res.json()) as { prompt: string };
+    expect(prompt).toContain('docs/backlog/2026-11-26-stale-doc-paths.md');
+    expect((await store.listLaunches(NOW))[0]).toMatchObject({ status: 'started', sessionId: null });
+    expect((await action({ action: 'launch', repo: REPO, taskId: '2026-11-26-stale-doc-paths' })).status).toBe(409);
+    expect((await action({ action: 'launch', repo: REPO, taskId: '2026-01-01-nope' })).status).toBe(404);
+  });
+
+  it('a task with an open PR of it is taken', async () => {
+    await store.upsertPr(pr({ repo: REPO, number: 9, branch: 'claude/stale-doc-paths-q1', title: 'Пути' }));
+    expect((await action({ action: 'launch', repo: REPO, taskId: '2026-11-26-stale-doc-paths' })).status).toBe(409);
+  });
+
+  it('only the owner', async () => {
+    owner = false;
+    expect((await action({ action: 'launch', repo: REPO, taskId: '2026-11-26-stale-doc-paths' })).status).toBe(401);
+  });
+
+  it('an executor does not take what the owner started', async () => {
+    await action({ action: 'launch', repo: REPO, taskId: '2026-11-26-stale-doc-paths' });
+    await store.patchSettings({ managerMode: 'auto' });
+    expect((await claim()).launches.map((l) => l.title)).toEqual(['Задача 2026-11-27-other']);
+  });
+});
+
 describe('the manager on /api/backlog', () => {
   it('shows the mode, the proposals and what was approved', async () => {
     await action({ action: 'approve', repo: REPO, taskId: '2026-11-26-stale-doc-paths' });

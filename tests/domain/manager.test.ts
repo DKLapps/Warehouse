@@ -3,6 +3,7 @@ import type { TaskRow } from '@/lib/domain/backlog';
 import { managerAlerts } from '@/lib/domain/attention';
 import { managerView } from '@/lib/api/manager';
 import {
+  claudeLinks,
   holdsSlot,
   holdsTask,
   launchPrompt,
@@ -198,6 +199,16 @@ describe('holdsTask and holdsSlot', () => {
     expect(holdsSlot(launch({ status: 'approved', startedAt: null }), live, open, NOW)).toBe(false);
   });
 
+  it('what the owner started by hand holds the task but no slot: the owner keeps count of those', () => {
+    const byOwner = launch({ claimedAt: null, sessionId: null, startedAt: minutesAgo(5) });
+    expect(holdsTask(byOwner, open, NOW)).toBe(true);
+    expect(holdsSlot(byOwner, [], open, NOW)).toBe(false);
+    const plan = planLaunches(input({ tasks: [task(), task({ id: '2026-11-27-other-thing', title: 'Другая' })], launches: [byOwner] }), AUTO, NOW);
+    expect(plan.running).toEqual([]);
+    expect(plan.held.map((l) => l.id)).toEqual(['l1']);
+    expect(ids(plan.toClaim)).toEqual(['2026-11-27-other-thing']);
+  });
+
   it('released, failed and dismissed launches hold nothing', () => {
     for (const status of ['released', 'failed', 'dismissed'] as const) expect(holdsTask(launch({ status }), open, NOW)).toBe(false);
   });
@@ -217,6 +228,10 @@ describe('launchPrompt', () => {
     expect(p).toMatch(/owner\s*=\s*dkicekeeper.*repo\s*=\s*Dalada/);
   });
 
+  it('works in a local session too, where the repository is the open folder', () => {
+    expect(launchPrompt(task())).toMatch(/локальн/);
+  });
+
   it('names the repository and the task, keeps to the standard, does not merge, ends with a status line', () => {
     const p = launchPrompt(task());
     expect(p).toContain('dkicekeeper/Dalada');
@@ -224,6 +239,18 @@ describe('launchPrompt', () => {
     expect(p).toContain('docs/project.md');
     expect(p).toMatch(/не мержи/i);
     expect(p).toContain('Статус:');
+  });
+});
+
+describe('claudeLinks', () => {
+  it('opens a new session of Claude Desktop with the prompt in its box, and the web as the way back', () => {
+    const l = claudeLinks('Сделай задачу\nдва');
+    expect(l.desktop).toBe(`claude://code/new?q=${encodeURIComponent('Сделай задачу\nдва')}`);
+    expect(l.web).toBe('https://claude.ai/code');
+  });
+
+  it('a prompt over the link limit goes by the clipboard alone', () => {
+    expect(claudeLinks('я'.repeat(5001)).desktop).toBe('claude://code/new');
   });
 });
 

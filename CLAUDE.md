@@ -34,9 +34,10 @@ pnpm build
   (`/api/github/webhook`, `/api/report/*`, `/api/telegram/webhook`, `/api/cron/tick`,
   `/api/manager/claim`, `/api/manager/started`), каждый со своей проверкой подписи или токена.
 - Менеджер (`lib/domain/manager.ts`, `docs/manager.md`): сервис решает, какие готовые задачи
-  запускать; запускает сессии исполнитель — задача Claude по расписанию — через
-  `/api/manager/claim` и `/api/manager/started` с `REPORT_TOKEN`. Одна задача — один живой запуск
-  (уникальный индекс в `manager_launches`).
+  предлагать; сессию запускает владелец кнопкой «Запустить» (задание в буфер, Claude Desktop по
+  ссылке `claude://code/new`, без приложения — веб). `/api/manager/claim` и `/api/manager/started`
+  с `REPORT_TOKEN` ждут исполнителя, которому платформа пока не даёт запускать сессии. Одна задача —
+  один живой запуск (уникальный индекс в `manager_launches`).
 - К базе (Postgres в Neon) ходит только сервер по `DATABASE_URL`. Supabase не используется.
 - Схема базы — миграции в коде (`lib/store/migrations.ts`); сервис применяет их сам при тике.
   Вышедшую миграцию не правят, изменения идут новой.

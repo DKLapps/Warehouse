@@ -170,9 +170,10 @@ function Rules({ view, send }: { view: SettingsView; send: Send }) {
 
 function ManagerSettings({ view, send }: { view: SettingsView; send: Send }) {
   const m = view.manager;
-  const [mode, setMode] = useState(m.mode);
+  // «Запускает сам» needs an executor, and sessions cannot start sessions yet (docs/manager.md).
+  const [mode, setMode] = useState(m.mode === 'auto' ? 'propose' : m.mode);
   const [daily, setDaily] = useState(String(m.dailyLimit));
-  const [concurrent, setConcurrent] = useState(String(m.concurrentLimit));
+  const concurrent = String(m.concurrentLimit);
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     void send({ action: 'update', settings: { managerMode: mode, managerDailyLimit: Number(daily), managerConcurrentLimit: Number(concurrent) } });
@@ -183,21 +184,16 @@ function ManagerSettings({ view, send }: { view: SettingsView; send: Send }) {
         <label className="flex flex-wrap items-center gap-2">
           <span className="min-w-56 flex-1">
             Режим
-            <span className="block text-xs text-muted-foreground">«Предлагает» запускает только то, что вы одобрили на странице «Задачи и планы».</span>
+            <span className="block text-xs text-muted-foreground">Готовые задачи с кнопкой «Запустить» на странице «Задачи и планы».</span>
           </span>
           <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
             <NativeSelectOption value="propose">Предлагает</NativeSelectOption>
-            <NativeSelectOption value="auto">Запускает сам</NativeSelectOption>
             <NativeSelectOption value="off">Выключен</NativeSelectOption>
           </NativeSelect>
         </label>
         <label className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">Запусков в сутки, не больше</span>
+          <span className="min-w-56 flex-1">Предлагать задач, не больше</span>
           <Input className="w-24" inputMode="numeric" value={daily} onChange={(e) => setDaily(e.target.value)} />
-        </label>
-        <label className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">Сессий менеджера одновременно, не больше</span>
-          <Input className="w-24" inputMode="numeric" value={concurrent} onChange={(e) => setConcurrent(e.target.value)} />
         </label>
         <Button type="submit" className="self-start">Сохранить</Button>
       </form>

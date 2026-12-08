@@ -7,9 +7,9 @@ import type { Store } from '@/lib/store/store';
 import type { OwnerDeps } from './owner-api';
 
 /**
- * The manager's endpoints. The executor — a scheduled Claude session — claims what to launch and
- * reports the sessions it started, with the report token its environment's proxy adds; the owner
- * approves, puts off and releases from the backlog page.
+ * The manager's endpoints. The owner launches, puts off and releases from the backlog page; an
+ * executor — a Claude session with the report token its environment's proxy adds — can claim what
+ * was approved and report the sessions it started (docs/manager.md).
  */
 
 const empty = (status: number) => new Response(null, { status });
@@ -113,7 +113,7 @@ export async function handleManagerStarted(req: Request, deps: BotDeps): Promise
 }
 
 const Action = z.union([
-  z.object({ action: z.enum(['approve', 'dismiss']), repo: z.string().min(1), taskId: z.string().min(1) }).strict(),
+  z.object({ action: z.enum(['approve', 'dismiss', 'launch']), repo: z.string().min(1), taskId: z.string().min(1) }).strict(),
   z.object({ action: z.literal('release'), id: z.string().min(1) }).strict(),
 ]);
 
@@ -132,6 +132,17 @@ export async function handleManagerAction(req: Request, deps: OwnerDeps): Promis
   if (a.action === 'release') return empty((await store.releaseLaunch(a.id, now)) ? 204 : 404);
 
   const { plan } = await managerState(store, now);
+  if (a.action === 'launch') {
+    // Only what the manager offers now: not a task with a PR of it, or one a launch already holds.
+    const c = plan.candidates.find((x) => x.task.repo === a.repo && x.task.id === a.taskId);
+    if (!c) {
+      const taken = plan.skipped.some((x) => x.task.repo === a.repo && x.task.id === a.taskId);
+      return empty(taken ? 409 : 404);
+    }
+    const t = { repo: c.task.repo, taskId: c.task.id, title: c.task.title, projectId: c.task.projectId };
+    if ((await store.startByOwner(t, now)) !== 'ok') return empty(409);
+    return json({ prompt: launchPrompt(c.task) });
+  }
   // Only a task the manager would offer can be approved or put off: not an idea, not a taken one.
   const known = [...plan.candidates.map((c) => c.task), ...plan.skipped.map((s) => s.task)].find((t) => t.repo === a.repo && t.id === a.taskId);
   if (!known) return empty(404);

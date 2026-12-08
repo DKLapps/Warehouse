@@ -86,6 +86,11 @@ export interface Store {
   listLaunches(since: Date): Promise<Launch[]>;
   approveLaunch(t: LaunchTask, now: Date): Promise<'ok' | 'taken'>;
   dismissLaunch(t: LaunchTask, now: Date): Promise<void>;
+  /**
+   * The owner started the task from the page: its approved launch, or a new one, becomes started with
+   * no session. 'taken' when another live launch holds the task.
+   */
+  startByOwner(t: LaunchTask, now: Date): Promise<'ok' | 'taken'>;
   releaseLaunch(id: string, now: Date): Promise<boolean>;
   /**
    * Takes launches for the executor, atomically: approved ones by id become claimed, and new claimed

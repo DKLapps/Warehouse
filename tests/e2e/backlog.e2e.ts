@@ -54,12 +54,13 @@ afterEach(async () => {
   context = undefined;
 });
 
-async function signedIn(o: { width?: number; height?: number; dark?: boolean; scale?: number } = {}): Promise<Page> {
+async function signedIn(o: { width?: number; height?: number; dark?: boolean; scale?: number; userAgent?: string } = {}): Promise<Page> {
   context = await browser.newContext({
     viewport: { width: o.width ?? 390, height: o.height ?? 844 },
     colorScheme: o.dark ? 'dark' : 'light',
     deviceScaleFactor: o.scale ?? 1,
     locale: 'ru-RU',
+    ...(o.userAgent ? { userAgent: o.userAgent } : {}),
   });
   await context.setExtraHTTPHeaders({ cookie: '__Host-wh_session=x' });
   const page = await context.newPage();
@@ -168,13 +169,33 @@ describe('the overview and projects with backlog data', () => {
 });
 
 describe('the manager', () => {
-  it('shows what runs and what it proposes; «Запустить» asks to approve that task', async () => {
-    const page = await signedIn({ width: 390, height: 844, scale: SHOTS ? 2 : 1 });
-    const posts: unknown[] = [];
+  // Links the page follows by a click of its own: recorded instead of opened.
+  const recordLinks = (page: Page) =>
+    page.addInitScript(() => {
+      const w = window as unknown as { __opened: string[] };
+      w.__opened = [];
+      HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+        w.__opened.push(this.href);
+      };
+      window.open = (url?: string | URL) => {
+        w.__opened.push(String(url));
+        return null;
+      };
+    });
+  const opened = (page: Page) => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+  const launched = async (page: Page, posts: unknown[]) => {
+    await context!.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
     await page.route('**/api/manager/action', (route) => {
       posts.push(JSON.parse(route.request().postData() ?? 'null'));
-      return route.fulfill({ status: 204 });
+      return route.fulfill({ json: { prompt: 'с сервера' } });
     });
+  };
+
+  it('shows what runs and what it proposes; «Запустить» copies the task and opens Claude Desktop with it', async () => {
+    const page = await signedIn({ width: 390, height: 844, scale: SHOTS ? 2 : 1 });
+    const posts: unknown[] = [];
+    await recordLinks(page);
+    await launched(page, posts);
     await page.goto(`${BASE}/backlog`);
     await page.getByTestId('manager').waitFor();
     expect(await page.getByTestId('manager-mode').textContent()).toContain('предлагает');
@@ -184,7 +205,28 @@ describe('the manager', () => {
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/backlog-manager.png`, fullPage: true });
     await page.getByRole('button', { name: 'Запустить' }).click();
-    await expect.poll(() => posts).toEqual([{ action: 'approve', repo: 'dkicekeeper/Platina', taskId: '2026-11-26-cloudkit-production' }]);
+    await expect.poll(() => posts).toEqual([{ action: 'launch', repo: 'dkicekeeper/Platina', taskId: '2026-11-26-cloudkit-production' }]);
+    const links = await opened(page);
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatch(/^claude:\/\/code\/new\?q=/);
+    expect(decodeURIComponent(links[0]!.split('q=')[1]!)).toContain('docs/backlog/2026-11-26-cloudkit-production.md');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('docs/backlog/2026-11-26-cloudkit-production.md');
+    // The app did not take the page away: the web is offered, with the task in the clipboard.
+    const web = page.getByRole('link', { name: 'Открыть Claude в браузере' });
+    await web.waitFor({ timeout: 5000 });
+    expect(await web.getAttribute('href')).toBe('https://claude.ai/code');
+  });
+
+  it('on a phone «Запустить» opens Claude on the web', async () => {
+    const page = await signedIn({ width: 390, height: 844, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+    const posts: unknown[] = [];
+    await recordLinks(page);
+    await launched(page, posts);
+    await page.goto(`${BASE}/backlog`);
+    await page.getByRole('button', { name: 'Запустить' }).click();
+    await expect.poll(() => posts).toHaveLength(1);
+    expect(await opened(page)).toEqual(['https://claude.ai/code']);
+    await page.getByText('Задание скопировано').waitFor();
   });
 
   it('is not shown on a single project', async () => {

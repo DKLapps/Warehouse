@@ -3,8 +3,8 @@ import type { SessionState } from './types';
 
 /**
  * The autonomous manager: which ready tasks of the projects can be handed to a Claude session now,
- * by the standard's rules (DoR) and the owner's limits. Pure; the store keeps the launches, a
- * scheduled Claude session starts the sessions.
+ * by the standard's rules (DoR) and the owner's limits. Pure; the store keeps the launches, the
+ * owner starts the sessions from the backlog page (`claudeLinks`).
  */
 
 export type ManagerMode = 'off' | 'propose' | 'auto';
@@ -81,8 +81,13 @@ export function holdsTask(l: Launch, openTasks: Set<string>, now: Date): boolean
   return false;
 }
 
+/** The owner started it from the page: nobody claimed it, and its session is not known. */
+export const startedByOwner = (l: Launch): boolean => l.status === 'started' && l.claimedAt === null;
+
 export function holdsSlot(l: Launch, sessions: ManagerInput['sessions'], openTasks: Set<string>, now: Date): boolean {
   if (l.status !== 'claimed' && l.status !== 'started') return false;
+  // The limits are for what runs on its own; what the owner starts by hand is theirs to count.
+  if (startedByOwner(l)) return false;
   if (!holdsTask(l, openTasks, now)) return false;
   const since = (l.startedAt ?? l.claimedAt ?? l.createdAt).getTime();
   if (now.getTime() - since >= SLOT_TTL) return false;
@@ -185,7 +190,7 @@ export function launchPrompt(t: TaskRow): string {
   return [
     `Ты сессия, которую запустил менеджер Warehouse. Твоя задача — одна: «${t.title}» в репозитории ${t.repo}, файл ${path} (${t.url}).`,
     '',
-    `0. Если репозитория ${t.repo} нет в рабочей папке, подключи его: инструмент add_repo (owner = ${t.repo.split('/')[0]}, repo = ${t.repo.split('/')[1]}, access = "push"), затем клонируй его командой, которую даст инструмент, и работай в клоне.`,
+    `0. Если репозитория ${t.repo} нет в рабочей папке, подключи его: в облачной сессии — инструмент add_repo (owner = ${t.repo.split('/')[0]}, repo = ${t.repo.split('/')[1]}, access = "push"), затем клонируй его командой, которую даст инструмент, и работай в клоне; в локальной сессии работай в его клоне, а если открыта другая папка — закончи строкой «Статус: ждёт владельца — откройте сессию в папке ${t.repo.split('/')[1]}».`,
     '',
     'Работай по стандарту ведения проекта (блок «Стандарт ведения проекта» в CLAUDE.md репозитория):',
     `1. Прочитай docs/project.md и ${path}. Проверь DoR: задача должна быть ready, с «Зачем» и «Готово, когда», без вопроса к владельцу. Проверь, что её никто не взял: нет открытого PR, который меняет ${path} или называет «${t.id}». Если задача не готова или взята — не начинай, ничего не меняй и закончи строкой «Статус: ждёт владельца — <что не так с задачей>».`,
@@ -197,4 +202,16 @@ export function launchPrompt(t: TaskRow): string {
     '',
     'Закончи последней строкой «Статус: ждёт владельца — мерж PR #<номер>» или, если упёрся, «Статус: ждёт владельца — <что нужно от владельца>».',
   ].join('\n');
+}
+
+/** Claude Desktop takes a prompt this long at most in its link (the documented limit of `q`). */
+const LINK_PROMPT_MAX = 5000;
+
+/**
+ * Where «Запустить» sends the owner: a new session of Claude Desktop with the prompt in its box,
+ * or, without the app, Claude on the web (the prompt goes by the clipboard there).
+ */
+export function claudeLinks(prompt: string): { desktop: string; web: string } {
+  const desktop = prompt.length > LINK_PROMPT_MAX ? 'claude://code/new' : `claude://code/new?q=${encodeURIComponent(prompt)}`;
+  return { desktop, web: 'https://claude.ai/code' };
 }
