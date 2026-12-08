@@ -42,10 +42,10 @@ export function Overview() {
       {board && (
         <>
           <Kpis board={board} />
-          <Inbox board={board} />
+          <Inbox board={board} limit={INBOX_LIMIT} />
           <div className="grid items-start gap-6 xl:grid-cols-[3fr_2fr]">
-            <MacChart board={board} />
             <QueueNow queue={board.queue} />
+            <MacChart board={board} />
           </div>
         </>
       )}
@@ -53,15 +53,20 @@ export function Overview() {
   );
 }
 
-function Kpi({ label, value, sub, testid }: { label: string; value: React.ReactNode; sub: React.ReactNode; testid: string }) {
+/** «Ждёт вас» shows this many rows at first: the queue and the builds below stay in sight. */
+const INBOX_LIMIT = 6;
+
+function Kpi({ label, value, sub, testid, href }: { label: string; value: React.ReactNode; sub: React.ReactNode; testid: string; href: string }) {
   return (
-    <Card size="sm" data-testid={testid}>
-      <CardContent className="flex flex-col gap-1">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
-        <p className="text-xs text-muted-foreground">{sub}</p>
-      </CardContent>
-    </Card>
+    <a href={href} className="rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
+      <Card size="sm" data-testid={testid} className="h-full transition-colors hover:bg-muted/50">
+        <CardContent className="flex flex-col gap-1">
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
+          <p className="text-xs text-muted-foreground">{sub}</p>
+        </CardContent>
+      </Card>
+    </a>
   );
 }
 
@@ -76,18 +81,21 @@ function Kpis({ board }: { board: BoardResponse }) {
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Kpi
         testid="kpi-waiting"
+        href="#inbox"
         label="Ждёт вас"
         value={k.requests + k.ownerTasks}
         sub={`${plural(k.requests, ['просьба', 'просьбы', 'просьб'])} · ${plural(k.ownerTasks, ['задача', 'задачи', 'задач'])}`}
       />
       <Kpi
         testid="kpi-sessions"
+        href="/projects"
         label="Сессии в работе"
         value={k.sessionsWorking}
         sub={k.sessionsSilent > 0 ? `молчат: ${k.sessionsSilent}` : 'все на связи'}
       />
       <Kpi
         testid="kpi-queue"
+        href="#queue"
         label="Очередь macOS"
         value={
           <>
@@ -97,7 +105,7 @@ function Kpis({ board }: { board: BoardResponse }) {
         }
         sub={freeText(k.freeSlotInMin)}
       />
-      <Kpi testid="kpi-tasks" label="Открытые задачи" value={k.openTasks} sub={`в работе ${k.inProgress} · готовы ${k.ready}`} />
+      <Kpi testid="kpi-tasks" href="/backlog" label="Открытые задачи" value={k.openTasks} sub={`в работе ${k.inProgress} · готовы ${k.ready}`} />
     </div>
   );
 }
@@ -109,11 +117,21 @@ const TABS: { id: 'all' | InboxTab; label: string }[] = [
   { id: 'tasks', label: 'Задачи' },
 ];
 
-function Inbox({ board }: { board: BoardResponse }) {
-  const rows = useMemo(() => buildInbox(board, new Date(board.generatedAt)), [board]);
+/**
+ * What waits for the owner, all projects or one (`project`, by its name). With `limit` it shows
+ * that many rows and a button for the rest, so a long list does not push the rest of the page away.
+ */
+export function Inbox({ board, project, limit }: { board: BoardResponse; project?: string; limit?: number }) {
+  const rows = useMemo(() => {
+    const all = buildInbox(board, new Date(board.generatedAt));
+    return project === undefined ? all : all.filter((r) => r.project === project);
+  }, [board, project]);
   const [tab, setTab] = useState<'all' | InboxTab>('all');
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const shown = tab === 'all' ? rows : rows.filter((r) => r.tab === tab);
+  const [expanded, setExpanded] = useState(false);
+  const matching = tab === 'all' ? rows : rows.filter((r) => r.tab === tab);
+  const cut = limit !== undefined && !expanded && matching.length > limit;
+  const shown = cut ? matching.slice(0, limit) : matching;
   // Looked up afresh on every poll: the panel shows the item as it is now, and closes when it is gone.
   const open = openKey ? (rows.find((r) => r.key === openKey) ?? null) : null;
   const waiting = rows.filter((r) => r.level !== 'note').length;
@@ -127,7 +145,7 @@ function Inbox({ board }: { board: BoardResponse }) {
             <Chip tone={waiting > 0 ? 'strong' : 'plain'}>{waiting}</Chip>
           </h2>
           <div className="flex flex-wrap items-center gap-3">
-            {board.snoozed > 0 && <span className="text-xs text-muted-foreground">отложено: {board.snoozed}</span>}
+            {board.snoozed > 0 && project === undefined && <span className="text-xs text-muted-foreground">отложено: {board.snoozed}</span>}
             <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
               <TabsList aria-label="Что показать">
                 {TABS.map((t) => {
@@ -148,9 +166,16 @@ function Inbox({ board }: { board: BoardResponse }) {
         ) : (
           <ul className="divide-y divide-border">
             {shown.map((r) => (
-              <InboxItem key={r.key} row={r} onOpen={() => setOpenKey(r.key)} />
+              <InboxItem key={r.key} row={r} onOpen={() => setOpenKey(r.key)} hideProject={project !== undefined} />
             ))}
           </ul>
+        )}
+        {limit !== undefined && matching.length > limit && (
+          <div className="border-t px-4 py-2">
+            <SmallButton variant="ghost" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
+              {expanded ? 'Свернуть' : `Показать все: ${matching.length}`}
+            </SmallButton>
+          </div>
         )}
       </Card>
       <Detail board={board} row={open} onClose={() => setOpenKey(null)} />
@@ -161,16 +186,19 @@ function Inbox({ board }: { board: BoardResponse }) {
 const ageText = (row: InboxRow): string =>
   row.ageMin !== null ? duration(row.ageMin) : row.ageDays !== null ? days(row.ageDays) : '';
 
-function InboxItem({ row, onOpen }: { row: InboxRow; onOpen: () => void }) {
+function InboxItem({ row, onOpen, hideProject }: { row: InboxRow; onOpen: () => void; hideProject?: boolean }) {
   return (
     <li data-testid={row.task ? 'owner-task' : 'attention-row'} className={row.level === 'note' ? 'opacity-70' : undefined}>
       <button
         type="button"
         onClick={onOpen}
-        className="grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none md:grid-cols-[8rem_1fr_8rem_5.5rem_1rem]"
+        className={cn(
+          'grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
+          hideProject ? 'md:grid-cols-[1fr_8rem_5.5rem_1rem]' : 'md:grid-cols-[8rem_1fr_8rem_5.5rem_1rem]',
+        )}
       >
-        <span className="col-span-2 flex items-center gap-2 md:col-span-1">
-          <Chip>{row.project}</Chip>
+        <span className={cn('col-span-2 flex items-center gap-2 md:col-span-1', hideProject && 'md:hidden')}>
+          {!hideProject && <Chip>{row.project}</Chip>}
           <span className="text-xs text-muted-foreground md:hidden">
             {row.kind}
             {ageText(row) && ` · ${ageText(row)}`}

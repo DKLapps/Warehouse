@@ -124,6 +124,17 @@ describe('the backlog page', () => {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/backlog-project.png`, fullPage: true });
   });
 
+  it('follows the address when a link changes the project on the open page', async () => {
+    const page = await signedIn({ width: 1280, height: 900 });
+    await page.goto(`${BASE}/backlog`);
+    await expect.poll(() => page.getByTestId('task-row').count()).toBe(5);
+    await page.getByRole('navigation', { name: 'Проект' }).getByRole('button', { name: /Tenra/ }).click();
+    await expect.poll(() => page.getByTestId('task-row').count()).toBe(2);
+    expect(new URL(page.url()).searchParams.get('project')).toBe('p-tenra');
+    await page.goto(`${BASE}/backlog?project=p-platina`);
+    await expect.poll(() => page.getByTestId('task-row').count()).toBe(3);
+  });
+
   it('opens on the project named in the address', async () => {
     const page = await signedIn();
     await page.goto(`${BASE}/backlog?project=p-tenra`);
@@ -155,16 +166,52 @@ describe('the overview and projects with backlog data', () => {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/board-with-backlog.png`, fullPage: true });
   });
 
-  it('the projects page shows each project with its stage and its tasks', async () => {
+  it('the projects page shows a row per project that opens its own page', async () => {
     const page = await signedIn({ width: 1280, height: 900, scale: SHOTS ? 2 : 1 });
     await page.goto(`${BASE}/projects`);
-    const card = page.getByTestId('project-row').first();
-    await card.waitFor();
-    expect(await card.textContent()).toContain('бета');
-    const docs = card.getByTestId('project-docs');
-    expect(await docs.getByRole('link').getAttribute('href')).toBe('/backlog?project=p-platina');
+    const row = page.getByTestId('project-row').first();
+    await row.waitFor();
+    expect(await row.textContent()).toContain('бета');
+    expect(await row.getByRole('link').getAttribute('href')).toBe('/projects/p-platina');
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/projects-desktop.png`, fullPage: true });
+    await row.getByRole('link').click();
+    await page.getByTestId('passport').waitFor();
+    expect(new URL(page.url()).pathname).toBe('/projects/p-platina');
+  });
+
+  it('a project page holds its passport, what waits there, its tasks and its sessions', async () => {
+    const page = await signedIn({ width: 1280, height: 900, scale: SHOTS ? 2 : 1 });
+    await page.goto(`${BASE}/projects/p-platina`);
+    await page.getByTestId('passport').waitFor();
+    await expect.poll(() => page.getByTestId('task-row').count()).toBe(3);
+    // Only Platina's items, without the project chip on each.
+    expect(await page.getByTestId('attention-row').count()).toBe(1);
+    expect(await page.getByTestId('owner-task').count()).toBe(1);
+    expect(await page.getByRole('heading', { name: 'Сессии, PR и сборки' }).isVisible()).toBe(true);
+    expect(await page.getByRole('heading', { name: 'Решения' }).isVisible()).toBe(true);
+    expect(await noSidewaysScroll(page)).toBe(true);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/project-page.png`, fullPage: true });
+  });
+
+  it('the sidebar opens one project after another', async () => {
+    const page = await signedIn({ width: 1280, height: 900 });
+    await page.goto(`${BASE}/projects/p-platina`);
+    await page.getByTestId('passport').waitFor();
+    const sidebar = page.getByRole('navigation', { name: 'Проекты' });
+    await sidebar.getByRole('link', { name: /Tenra/ }).click();
+    // The page it left stays in the document, hidden, ready for the way back: count what is seen.
+    const seen = (id: string) => page.getByTestId(id).filter({ visible: true });
+    await expect.poll(() => seen('passport').textContent()).toContain('нет паспорта');
+    expect(new URL(page.url()).pathname).toBe('/projects/p-tenra');
+    expect(await sidebar.getByRole('link', { name: /Tenra/ }).getAttribute('aria-current')).toBe('page');
+    await expect.poll(() => seen('task-row').count()).toBe(2);
+  });
+
+  it('says so about a project it does not know', async () => {
+    const page = await signedIn();
+    await page.goto(`${BASE}/projects/p-nothing`);
+    await page.getByText('Такого проекта нет.').waitFor();
   });
 });
 
@@ -232,7 +279,7 @@ describe('the manager', () => {
   it('is not shown on a single project', async () => {
     const page = await signedIn({ width: 1280, height: 900 });
     await page.goto(`${BASE}/backlog?project=p-tenra`);
-    await page.getByRole('heading', { name: 'Задачи' }).waitFor();
+    await page.getByRole('heading', { name: 'Задачи', exact: true }).waitFor();
     expect(await page.getByTestId('manager').count()).toBe(0);
   });
 });

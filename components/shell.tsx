@@ -2,7 +2,7 @@
 
 import { BookOpen, FolderKanban, LayoutDashboard, ListTodo, LineChart, Settings } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
 import { cn } from '@/lib/utils';
 import { kpis } from '@/lib/domain/overview';
@@ -49,11 +49,11 @@ function Freshness() {
 
 function Sidebar() {
   const path = usePathname();
-  const params = useSearchParams();
   const { board } = useBoardData();
   const k = board ? kpis(board) : null;
   const counts: Record<string, number> = { '/': k ? k.requests + k.ownerTasks : 0, '/backlog': k?.ownerTasks ?? 0 };
-  const selected = path === '/backlog' ? params.get('project') : null;
+  // A project's own page is /projects/<id>: the sidebar marks the project, not the section.
+  const selected = path.startsWith('/projects/') ? decodeURIComponent(path.slice('/projects/'.length)) : null;
   const projects = (board?.projects ?? []).filter((p) => p.id);
 
   return (
@@ -63,7 +63,7 @@ function Sidebar() {
       </Link>
       <nav aria-label="Разделы" className="flex flex-col gap-0.5">
         {NAV.map(({ href, label, icon: Icon }) => {
-          const active = href === '/' ? path === '/' : path.startsWith(href) && !(href === '/backlog' && selected);
+          const active = href === '/' ? path === '/' : path.startsWith(href) && !(href === '/projects' && selected);
           return (
             <Link
               key={href}
@@ -89,7 +89,7 @@ function Sidebar() {
             return (
               <Link
                 key={p.id}
-                href={`/backlog?project=${encodeURIComponent(p.id ?? '')}`}
+                href={`/projects/${encodeURIComponent(p.id ?? '')}`}
                 aria-current={selected === p.id ? 'page' : undefined}
                 className={cn(
                   'flex h-8 items-center gap-2 rounded-md px-2 text-sm hover:bg-sidebar-accent',
@@ -158,7 +158,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="min-w-0 flex-1 pb-20 lg:pb-0">{children}</main>
       </div>
-      <TabBar />
+      {/* Both read the address, which a dynamic page knows only in the browser. */}
+      <Suspense>
+        <TabBar />
+      </Suspense>
     </div>
   );
 }

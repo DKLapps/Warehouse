@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BacklogView, DecisionRow, PlanRow, ProjectBacklog, TaskRow } from '@/lib/domain/backlog';
 import { duration, planLabel, plural, stageLabel, taskLabel, typeLabel } from './format';
@@ -24,7 +24,8 @@ const FILTERS: { id: Filter; label: string }[] = [
 const matches = (t: TaskRow, f: Filter) =>
   f === 'open' || (f === 'owner' ? !!t.needsOwner : !t.needsOwner && t.status === f);
 
-function useBacklog() {
+/** The projects' docs as `/api/backlog` gives them, read again every minute. */
+export function useBacklog() {
   const router = useRouter();
   const [view, setView] = useState<View | null>(null);
   const [offline, setOffline] = useState(false);
@@ -62,30 +63,26 @@ function useBacklog() {
   return { view, offline, reload: load };
 }
 
-/** The chosen project lives in the address, so a link from the board opens it. */
+/**
+ * The chosen project lives in the address, so a link opens it. Read from the router on every
+ * render: a link within the site changes the address without opening the page anew.
+ */
 function useProjectParam(): [string | null, (id: string | null) => void] {
-  const [project, setProject] = useState<string | null>(null);
-  useEffect(() => {
-    const first = setTimeout(() => setProject(new URLSearchParams(window.location.search).get('project')), 0);
-    return () => clearTimeout(first);
-  }, []);
-  const choose = useCallback((id: string | null) => {
-    setProject(id);
-    const url = new URL(window.location.href);
-    if (id) url.searchParams.set('project', id);
-    else url.searchParams.delete('project');
-    window.history.replaceState(null, '', url);
-  }, []);
-  return [project, choose];
+  const params = useSearchParams();
+  const path = usePathname();
+  const router = useRouter();
+  const choose = useCallback(
+    (id: string | null) => router.replace(id ? `${path}?project=${encodeURIComponent(id)}` : path, { scroll: false }),
+    [router, path],
+  );
+  return [params.get('project'), choose];
 }
 
 export function Backlog() {
   const { view, offline, reload } = useBacklog();
   const [projectId, chooseProject] = useProjectParam();
-  const [filter, setFilter] = useState<Filter>('open');
 
   const project = view?.projects.find((p) => p.id === projectId) ?? null;
-  const tasks = (project ? project.tasks : (view?.projects.flatMap((p) => p.tasks) ?? [])).filter((t) => matches(t, filter));
   const read = view?.syncedAt
     ? `прочитано ${duration(Math.max(0, Math.round((Date.parse(view.generatedAt) - Date.parse(view.syncedAt)) / 60_000)))} назад`
     : 'репозитории ещё не прочитаны';
@@ -124,57 +121,68 @@ export function Backlog() {
 
           {!project && view.manager && <ManagerBlock manager={view.manager} onChanged={() => void reload()} />}
 
-          {view.projects.length > 0 && (
-            <Section
-              title="Задачи"
-              aside={
-                <span className="flex flex-wrap gap-1.5">
-                  {FILTERS.map((f) => (
-                    <Pill key={f.id} small active={filter === f.id} onClick={() => setFilter(f.id)}>
-                      {f.label}
-                    </Pill>
-                  ))}
-                </span>
-              }
-            >
-              {tasks.length === 0 ? (
-                <EmptyRow>Таких задач нет.</EmptyRow>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {tasks.map((t) => (
-                    <TaskItem key={`${t.repo}/${t.id}`} task={t} showProject={!project} />
-                  ))}
-                </ul>
-              )}
-            </Section>
-          )}
-
-          {project && project.plans.length > 0 && (
-            <Section title="Планы в работе">
-              <ul className="divide-y divide-border">
-                {project.plans.map((p) => (
-                  <PlanItem key={p.id} plan={p} />
-                ))}
-              </ul>
-            </Section>
-          )}
-
-          {project && project.decisions.length > 0 && (
-            <Section title="Решения" aside={plural(project.decisions.length, ['решение', 'решения', 'решений'])}>
-              <ul className="divide-y divide-border">
-                {project.decisions.map((d) => (
-                  <DecisionItem key={d.id} decision={d} />
-                ))}
-              </ul>
-            </Section>
-          )}
+          {view.projects.length > 0 && <ProjectDocs projects={view.projects} project={project} />}
         </>
       )}
     </Page>
   );
 }
 
-function PassportCard({ project: p }: { project: ProjectBacklog }) {
+/**
+ * Tasks with their filters, then the plans and decisions: of one project, or the tasks of all of
+ * them when `project` is null.
+ */
+export function ProjectDocs({ projects, project }: { projects: ProjectBacklog[]; project: ProjectBacklog | null }) {
+  const [filter, setFilter] = useState<Filter>('open');
+  const tasks = (project ? project.tasks : projects.flatMap((p) => p.tasks)).filter((t) => matches(t, filter));
+  return (
+    <>
+      <Section
+        title="Задачи"
+        aside={
+          <span className="flex flex-wrap gap-1.5">
+            {FILTERS.map((f) => (
+              <Pill key={f.id} small active={filter === f.id} onClick={() => setFilter(f.id)}>
+                {f.label}
+              </Pill>
+            ))}
+          </span>
+        }
+      >
+        {tasks.length === 0 ? (
+          <EmptyRow>Таких задач нет.</EmptyRow>
+        ) : (
+          <ul className="divide-y divide-border">
+            {tasks.map((t) => (
+              <TaskItem key={`${t.repo}/${t.id}`} task={t} showProject={!project} />
+            ))}
+          </ul>
+        )}
+      </Section>
+      {project && project.plans.length > 0 && (
+        <Section title="Планы в работе">
+          <ul className="divide-y divide-border">
+            {project.plans.map((p) => (
+              <PlanItem key={p.id} plan={p} />
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {project && project.decisions.length > 0 && (
+        <Section title="Решения" aside={plural(project.decisions.length, ['решение', 'решения', 'решений'])}>
+          <ul className="divide-y divide-border">
+            {project.decisions.map((d) => (
+              <DecisionItem key={d.id} decision={d} />
+            ))}
+          </ul>
+        </Section>
+      )}
+    </>
+  );
+}
+
+export function PassportCard({ project: p }: { project: ProjectBacklog }) {
   const links = Object.entries(p.passport?.links ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string');
   const linkName: Record<string, string> = { store: 'App Store', site: 'сайт' };
   return (
