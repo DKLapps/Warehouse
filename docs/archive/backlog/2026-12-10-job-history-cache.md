@@ -6,6 +6,7 @@ size: s
 created: 2026-12-10
 updated: 2026-12-10
 branch: claude/project-thread-3bjr7a
+pr: 33
 ---
 # Трафик базы: история сборок macOS читается не на каждый запрос
 
