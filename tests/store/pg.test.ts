@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DesiredItem } from '@/lib/domain/attention';
 import { DEFAULT_SETTINGS } from '@/lib/domain/types';
 import type { MetricDay } from '@/lib/domain/metrics';
-import type { PgStore, Sql } from '@/lib/store/pg';
+import { PgStore, type Sql } from '@/lib/store/pg';
 import { testStore } from '../helpers/db';
 import { NOW, job, minutesAgo, minutesFromNow, pr, run, session } from '../helpers/factories';
 
@@ -208,6 +208,33 @@ describe('pull requests, runs and jobs', () => {
     const live = job({ status: 'in_progress', conclusion: null, completedAt: null });
     for (const j of [recent, xcode, linux, old, live]) await store.upsertJob(j);
     expect((await store.loadJobHistory(NOW)).map((j) => j.id).sort()).toEqual([recent.id, xcode.id].sort());
+  });
+
+  it('job history is read from the database at most once in five minutes, except after this store wrote a job', async () => {
+    const ids = async (at: Date) => (await store.loadJobHistory(at)).map((j) => j.id).sort();
+    const other = new PgStore(sql); // another server instance, writing through its own store
+    const first = job({ completedAt: minutesAgo(60) });
+    await store.upsertJob(first);
+    expect(await ids(NOW)).toEqual([first.id]);
+
+    const elsewhere = job({ completedAt: minutesAgo(30) });
+    await other.upsertJob(elsewhere);
+    expect(await ids(minutesFromNow(4))).toEqual([first.id]);
+
+    const here = job({ completedAt: minutesAgo(10) });
+    await store.upsertJob(here);
+    expect(await ids(minutesFromNow(4))).toEqual([first.id, elsewhere.id, here.id].sort());
+
+    const later = job({ completedAt: minutesAgo(5) });
+    await other.upsertJob(later);
+    expect(await ids(minutesFromNow(10))).toEqual([first.id, elsewhere.id, here.id, later.id].sort());
+  });
+
+  it('cached job history still drops what left the 14 days', async () => {
+    const old = job({ completedAt: minutesAgo(14 * 1440 - 2) });
+    await store.upsertJob(old);
+    expect((await store.loadJobHistory(NOW)).map((j) => j.id)).toEqual([old.id]);
+    expect(await store.loadJobHistory(minutesFromNow(3))).toEqual([]);
   });
 });
 
