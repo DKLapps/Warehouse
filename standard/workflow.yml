@@ -1,5 +1,5 @@
 # Стандарт ведения проекта Warehouse: проверка дерева docs/ и блок правил в CLAUDE.md.
-# Копия standard/workflow.yml из https://github.com/dkicekeeper/Warehouse; править там.
+# Копия standard/workflow.yml из https://github.com/DKLapps/Warehouse; править там.
 name: Standard
 
 on:
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with:
-          repository: dkicekeeper/Warehouse
+          repository: DKLapps/Warehouse
           ref: main
           path: .warehouse
           sparse-checkout: standard
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with:
-          repository: dkicekeeper/Warehouse
+          repository: DKLapps/Warehouse
           ref: main
           path: .warehouse
           sparse-checkout: standard

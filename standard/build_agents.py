@@ -20,7 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 AGENT_HEADING = "## Коротко для агента"
 RULE = re.compile(r"^### ([A-Z]+-\d+)\. ")
-GUIDES_URL = "https://github.com/dkicekeeper/Warehouse/tree/main/standard/guides"
+GUIDES_URL = "https://github.com/DKLapps/Warehouse/tree/main/standard/guides"
 
 HEADER = """# Стандарт ведения проекта
 

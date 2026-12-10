@@ -79,7 +79,7 @@ describe('proposeUrl', () => {
 
   it('opens the GitHub editor for a new task about the rule, with Cyrillic and new lines encoded', () => {
     const url = new URL(proposeUrl(g.rules[0]!, g, '2026-11-27'));
-    expect(url.origin + url.pathname).toBe('https://github.com/dkicekeeper/Warehouse/new/main');
+    expect(url.origin + url.pathname).toBe('https://github.com/DKLapps/Warehouse/new/main');
     expect(url.searchParams.get('filename')).toBe('docs/backlog/2026-11-27-guide-doc-1.md');
     const value = url.searchParams.get('value')!;
     expect(value.startsWith('---\nstatus: idea\n')).toBe(true);

@@ -7,8 +7,8 @@
 `lint.py` проверяет форму в CI каждого репозитория (workflow `standard.yml`).
 
 Источник правил — этот файл; решения владельца: [полная
-унификация](https://github.com/dkicekeeper/Warehouse/blob/main/docs/decisions/2026-11-26-standard-full-unification.md),
-[файл на задачу](https://github.com/dkicekeeper/Warehouse/blob/main/docs/decisions/2026-11-26-standard-file-per-task.md).
+унификация](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-26-standard-full-unification.md),
+[файл на задачу](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-26-standard-file-per-task.md).
 
 ## Дерево
 
@@ -94,7 +94,7 @@
 Правило: ссылки внутри `docs/` и из `CLAUDE.md` ведут на существующие файлы; ссылки из кода на
 документы переезжают вместе с документом.
 
-Почему: решение [«ссылки на документы из кода переезжают вместе с документами»](https://github.com/dkicekeeper/Warehouse/blob/main/docs/decisions/2026-11-26-standard-citations-follow-docs.md).
+Почему: решение [«ссылки на документы из кода переезжают вместе с документами»](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-26-standard-citations-follow-docs.md).
 
 Проверка: lint.py `link` | аудит
 

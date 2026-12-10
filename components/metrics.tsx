@@ -34,7 +34,7 @@ const SOURCE_NAME: Record<MetricSource, string> = {
   appstore_sales: 'Продажи App Store',
   apple_ads: 'Apple Ads',
 };
-const SETUP_URL = 'https://github.com/dkicekeeper/Warehouse/blob/main/docs/setup.md#метрики';
+const SETUP_URL = 'https://github.com/DKLapps/Warehouse/blob/main/docs/setup.md#метрики';
 
 const int = (n: number) => new Intl.NumberFormat('ru-RU').format(Math.round(n));
 const percent = (share: number) => {

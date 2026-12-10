@@ -65,7 +65,7 @@ describe('guides', () => {
     expect(await rule.innerText()).toContain('автоматически: lint.py tree');
     const href = await rule.getByTestId('propose').getAttribute('href');
     const url = new URL(href!);
-    expect(url.pathname).toBe('/dkicekeeper/Warehouse/new/main');
+    expect(url.pathname).toBe('/DKLapps/Warehouse/new/main');
     expect(url.searchParams.get('filename')).toMatch(/^docs\/backlog\/\d{4}-\d{2}-\d{2}-guide-doc-3\.md$/);
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/guide-docs-desktop.png`, fullPage: true });
