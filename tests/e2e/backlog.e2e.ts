@@ -204,6 +204,7 @@ describe('the overview and projects with backlog data', () => {
     // The milestone under the name, overdue in red.
     expect(await row.getByTestId('milestone').textContent()).toContain('1.0 в App Store');
     expect(await row.getByTestId('milestone').textContent()).toContain('просрочена на 3 дн');
+    expect(await row.getByTestId('release-line').textContent()).toBe('нет в App Store · 1.0 отклонена · TestFlight 1.0 (57)');
     expect(await row.getByRole('link').getAttribute('href')).toBe('/projects/p-platina');
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/projects-desktop.png`, fullPage: true });
@@ -223,6 +224,10 @@ describe('the overview and projects with backlog data', () => {
     expect(await page.getByTestId('owner-task').count()).toBe(1);
     expect(await page.getByRole('heading', { name: 'Сессии, PR и сборки' }).isVisible()).toBe(true);
     expect(await page.getByRole('heading', { name: 'Решения' }).isVisible()).toBe(true);
+    const release = await page.getByTestId('release-app').innerText();
+    expect(release).toContain('App Store: ещё не вышло');
+    expect(release).toContain('В пути: 1.0 отклонена');
+    expect(release).toMatch(/TestFlight: 1\.0 \(57\) · загружена 3 дн назад · в main после неё 4 PR · истечёт через 5 дн/);
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/project-page.png`, fullPage: true });
   });

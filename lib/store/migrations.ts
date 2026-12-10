@@ -278,6 +278,41 @@ create table reviews (
 create index reviews_created_at on reviews (created_at desc)
 `;
 
+const RELEASES = `
+create table apps (
+  id text primary key,
+  name text not null,
+  bundle_id text,
+  project_id text,
+  seen_at timestamptz not null
+);
+create table app_versions (
+  id text primary key,
+  app text not null,
+  version text not null,
+  state text not null,
+  platform text,
+  created_at timestamptz not null,
+  build_number text,
+  build_uploaded_at timestamptz,
+  state_since timestamptz,
+  seen_at timestamptz not null
+);
+create index app_versions_app on app_versions (app, created_at desc);
+create table app_builds (
+  id text primary key,
+  app text not null,
+  number text not null,
+  version text,
+  uploaded_at timestamptz not null,
+  processing text,
+  expired boolean not null default false,
+  expires_at timestamptz,
+  seen_at timestamptz not null
+);
+create index app_builds_app on app_builds (app, uploaded_at desc)
+`;
+
 const MANAGER = `
 create table manager_launches (
   id text primary key default gen_random_uuid()::text,
@@ -313,6 +348,7 @@ export const MIGRATIONS: Migration[] = [
   { name: '0008_repo_standard', sql: REPO_STANDARD },
   { name: '0009_week', sql: WEEK },
   { name: '0010_reviews', sql: REVIEWS },
+  { name: '0011_releases', sql: RELEASES },
 ];
 
 const TAG = '$wh_migration$';

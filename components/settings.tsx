@@ -35,6 +35,8 @@ const SOURCES: Record<string, string> = {
   reconcile: 'Сверка списка сессий',
   actions_schedule: 'Расписание GitHub Actions',
   vercel_cron: 'Cron Vercel (сводка)',
+  appstore_reviews: 'Отзывы App Store',
+  appstore_releases: 'Выпуски App Store и TestFlight',
 };
 
 const BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? '';
@@ -381,7 +383,7 @@ function Sources({ view }: { view: SettingsView }) {
           <div key={key} className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span>{label}</span>
             <span className={`text-xs ${failing ? 'text-destructive' : 'text-muted-foreground'}`}>
-              {failing ? `ошибка ${ago(s?.lastErrorAt ?? null)}${s?.note ? `: ${s.note}` : ''}` : `успешно ${ago(s?.lastOkAt ?? null)}`}
+              {failing ? `ошибка ${ago(s?.lastErrorAt ?? null)}${s?.note ? `: ${s.note}` : ''}` : `успешно ${ago(s?.lastOkAt ?? null)}${s?.lastOkAt && s.note ? ` · ${s.note}` : ''}`}
             </span>
           </div>
         );

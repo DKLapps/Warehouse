@@ -17,7 +17,12 @@ export type ItemKind =
   | 'pr_stalled'
   | 'audit_due'
   | 'standard_issues'
-  | 'review_low';
+  | 'review_low'
+  | 'release_rejected'
+  | 'release_waiting'
+  | 'testflight_expiring'
+  | 'release_behind'
+  | 'build_unsent';
 
 /** request: the owner was asked, or something is broken. note: the service worked it out itself. */
 export type ItemLevel = 'request' | 'note';

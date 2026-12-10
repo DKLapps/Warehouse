@@ -1,7 +1,9 @@
 import { buildBacklogView } from '@/lib/domain/backlog';
 import { addDays, isoDay, ownerFromDocs, summarize } from '@/lib/domain/metrics';
 import { standardSummary } from '@/lib/domain/standard';
+import { weekReleaseLines } from '@/lib/domain/releases';
 import { weeklyReport, type WeekReport } from '@/lib/domain/week';
+import { loadReleases } from './releases';
 import type { Store } from '@/lib/store/store';
 
 const DAY = 86_400_000;
@@ -23,6 +25,8 @@ export async function loadWeek(store: Store, now: Date): Promise<WeekReport> {
     store.loadMetricDays(addDays(isoDay(now), -16)).catch(() => null),
   ]);
   const view = buildBacklogView(snap.projects, snap.repos, docs ?? [], now);
+  const rel = await loadReleases(store, snap, now);
+  const releases = weekReleaseLines(rel.apps, rel.versions, rel.builds, since, now);
   const metrics = rows && docs ? summarize(rows, ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects), 7, now) : null;
   return weeklyReport(
     {
@@ -34,6 +38,7 @@ export async function loadWeek(store: Store, now: Date): Promise<WeekReport> {
       ownerTasks: view.ownerTasks,
       standard: docs && docsState ? standardSummary(snap.projects, snap.repos, docsState, view) : null,
       metrics,
+      releases,
     },
     now,
   );

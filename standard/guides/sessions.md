@@ -32,7 +32,7 @@
 тот же хук для пользователя скриптом настройки, а с ограниченной сетью ещё разрешает хост сервиса и
 хранит токен отчёта (`hooks/README.md`, «Уровень окружения»).
 
-Почему: решение владельца [«Сервис с вебхуками и хуками сессий»](https://github.com/dkicekeeper/Warehouse/blob/main/docs/decisions/2026-11-25-service-with-webhooks-and-hooks.md).
+Почему: решение владельца [«Сервис с вебхуками и хуками сессий»](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-25-service-with-webhooks-and-hooks.md).
 
 Проверка: аудит
 
@@ -60,7 +60,7 @@
 
 Правило: в работе Warehouse сессия мержит свой PR, как только CI зелёный, не спрашивая владельца.
 
-Почему: решение владельца [«Сессия Warehouse мержит свои PR сама»](https://github.com/dkicekeeper/Warehouse/blob/main/docs/decisions/2026-11-26-sessions-merge-own-prs.md).
+Почему: решение владельца [«Сессия Warehouse мержит свои PR сама»](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-26-sessions-merge-own-prs.md).
 
 Проверка: аудит
 

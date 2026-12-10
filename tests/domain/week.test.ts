@@ -138,6 +138,13 @@ describe('formatWeek', () => {
     expect(text).toContain('Стандарт');
     expect(text).toContain('<a href="https://w.example/week">');
     expect(text).not.toContain('Цифры');
+    expect(text).not.toContain('Выпуски');
+  });
+
+  it('names the releases of the week by project', () => {
+    const r = weeklyReport(input({ releases: { 'p-b': ['вышла в App Store: B 1.2'], 'p-none': ['x'] } }), NOW);
+    expect(r.releases).toEqual([{ project: projects.find((p) => p.id === 'p-b')!.name, lines: ['вышла в App Store: B 1.2'] }]);
+    expect(formatWeek(r, 'https://w.example')).toContain('<b>Выпуски</b>');
   });
 
   it('stays within Telegram’s limit by dropping whole lines from the end', () => {

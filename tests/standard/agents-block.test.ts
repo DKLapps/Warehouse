@@ -45,7 +45,7 @@ describe('standard/build_agents.py', () => {
     expect(block.split('\n').length).toBeLessThanOrEqual(200);
     expect(block).toContain('status: ready        # idea | ready | in-progress | blocked | done | dropped');
     expect(block).toContain('`Статус: <состояние> — <одна строка>`');
-    expect(block).toContain('https://github.com/dkicekeeper/Warehouse/tree/main/standard/guides');
+    expect(block).toContain('https://github.com/DKLapps/Warehouse/tree/main/standard/guides');
   });
 
   it('finds the same rule numbers as the site parser', () => {

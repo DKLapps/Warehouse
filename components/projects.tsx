@@ -6,6 +6,7 @@ import { projectCards, type ProjectCard, type TaskSegments } from '@/lib/domain/
 import { cn } from '@/lib/utils';
 import { useBoardData } from './board-data';
 import { Milestone } from './backlog';
+import { ReleaseLine } from './releases';
 import { duration, plural, stageLabel } from './format';
 import { AUDIT_PROMPT } from '@/lib/domain/standard';
 import { HandOffText, useHandOff } from './hand-off';
@@ -79,6 +80,7 @@ function ProjectRow({ card: c }: { card: ProjectCard }) {
           {c.stage && <span className="text-xs text-muted-foreground">{stageLabel(c.stage)}</span>}
         </span>
         <Milestone next={c.next} compact />
+        <ReleaseLine rows={c.releases} />
       </span>
       <span>
         {c.requests > 0 ? <Chip tone="strong">{c.requests}</Chip> : <span className="text-xs text-muted-foreground md:text-sm">нет</span>}

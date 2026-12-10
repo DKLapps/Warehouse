@@ -325,3 +325,21 @@ describe('tick reads App Store reviews', () => {
     expect(await store.listReviews()).toHaveLength(1);
   });
 });
+
+describe('tick reads App Store releases', () => {
+  it('answers with a status, never a version or an app', async () => {
+    await store.ensureRepo('o/app', 'main', 'App');
+    const releases = {
+      apps: async () => [{ id: '77', name: 'Секретное приложение App', bundleId: null }],
+      versions: async (app: string) => [
+        { id: 'v', app, version: '9.9.9', state: 'READY_FOR_SALE', platform: 'IOS', createdAt: NOW, buildNumber: null, buildUploadedAt: null },
+      ],
+      builds: async () => [],
+    };
+    const body = await (await tick({ releases })).json();
+    expect(body.releases).toBe('ok');
+    expect(JSON.stringify(body)).not.toContain('Секретное');
+    expect(JSON.stringify(body)).not.toContain('9.9.9');
+    expect(await store.listAppVersions()).toHaveLength(1);
+  });
+});

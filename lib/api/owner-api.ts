@@ -4,6 +4,8 @@ import { macHistory } from '@/lib/domain/mac-history';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { buildBacklogView, summarizeBacklog } from '@/lib/domain/backlog';
+import { releaseBoard } from '@/lib/domain/releases';
+import { loadReleases } from './releases';
 import { standardSummary } from '@/lib/domain/standard';
 import { buildBoardView } from '@/lib/domain/board';
 import { dismissPatch, snoozePatch } from '@/lib/domain/items';
@@ -70,7 +72,8 @@ export async function handleBoard(deps: OwnerDeps): Promise<Response> {
   const backlog = summarizeBacklog(view);
   const standard = standardSummary(snap.projects, snap.repos, docsState, view);
   const macBuilds = macHistory(history, snap.repos, snap.projects, now, settings.timezone);
-  return json({ ...buildBoardView(snap, items, queue, sources, now, settings), backlog, macBuilds, standard });
+  const releases = releaseBoard((await loadReleases(store, snap, now)).summaries, now);
+  return json({ ...buildBoardView(snap, items, queue, sources, now, settings), backlog, macBuilds, standard, releases });
 }
 
 /** Tasks, plans and decisions of every project, as their repositories hold them. */

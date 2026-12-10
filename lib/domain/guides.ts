@@ -127,7 +127,7 @@ export function parseGuide(slug: string, markdown: string): Guide {
   return { slug, title, intro, body: rest, rules, blocks, agentPart };
 }
 
-const NEW_FILE = 'https://github.com/dkicekeeper/Warehouse/new/main';
+const NEW_FILE = 'https://github.com/DKLapps/Warehouse/new/main';
 
 /** The GitHub editor of a new idea task about a rule (or the whole guide), filled in. */
 export function proposeUrl(rule: GuideRule | null, guide: Guide, today: string): string {

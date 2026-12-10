@@ -10,8 +10,8 @@ Actions. Поэтому ключи живут только в секретах G
 
 Правило: всё, что попало в репозиторий, его историю или лог Actions, считается опубликованным.
 
-Почему: решения владельца [«The repositories stay public»](https://github.com/dkicekeeper/Tenra/blob/main/docs/decisions/2026-11-10-repositories-public.md)
-и [«Репозиторий Warehouse публичный»](https://github.com/dkicekeeper/Warehouse/blob/main/docs/decisions/2026-11-25-public-repository.md).
+Почему: решения владельца [«The repositories stay public»](https://github.com/DKLapps/Tenra/blob/main/docs/decisions/2026-11-10-repositories-public.md)
+и [«Репозиторий Warehouse публичный»](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-25-public-repository.md).
 
 Проверка: аудит
 
