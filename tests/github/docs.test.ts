@@ -172,7 +172,7 @@ describe('syncDocs: a repository that cannot be read', () => {
 });
 
 describe('syncDocs: the standard', () => {
-  const STANDARD = 'dkicekeeper/Warehouse';
+  const STANDARD = 'DKLapps/Warehouse';
   const claude = (text: string, sha = 'c1') => {
     const tree = (routes[`GET /repos/${REPO}/git/trees/main`]!() as { tree: { path: string; type: string; sha: string }[] }).tree;
     routes[`GET /repos/${REPO}/git/trees/main`] = () => ({ tree: [...tree, { path: 'CLAUDE.md', type: 'blob', sha }] });

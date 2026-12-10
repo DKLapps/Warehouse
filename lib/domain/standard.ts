@@ -12,7 +12,7 @@ import type { Project, Repo } from './types';
 const RULE = /\b(?:PRJ|DOC|SES|CI|SEC|REL|DES|AUD)-\d+\b/g;
 
 /** The repository the standard lives in. */
-export const STANDARD_REPO = 'dkicekeeper/Warehouse';
+export const STANDARD_REPO = 'DKLapps/Warehouse';
 
 export const BLOCK_START = '<!-- warehouse:standard:start -->';
 export const BLOCK_END = '<!-- warehouse:standard:end -->';
@@ -205,7 +205,7 @@ export function standardPrompt(project: string, repos: string[], report: Standar
   const tasks = report.deviations.map((d) => `- ${d.id} (${d.rules.join(', ')}): ${d.title}`);
   return [
     `Приведи проект ${project} (${repos.join(', ')}) к стандарту Warehouse.`,
-    'Правила — гайдлайны standard/guides/ репозитория dkicekeeper/Warehouse; документы проверяет',
+    'Правила — гайдлайны standard/guides/ репозитория DKLapps/Warehouse; документы проверяет',
     'python3 -I <Warehouse>/standard/lint.py --root .',
     '',
     ...(failing.length > 0 ? ['Что не так по проверкам сервиса:', ...failing, ''] : []),
@@ -219,7 +219,7 @@ export function standardPrompt(project: string, repos: string[], report: Standar
 /** What a Claude session is told to run an audit of every project. */
 export const AUDIT_PROMPT = [
   'Проведи аудит всех проектов владельца по гайдлайнам Warehouse: порядок — standard/guides/audit.md',
-  'в dkicekeeper/Warehouse. Отступления проектов — задачи в их docs/backlog/ со ссылкой на номер правила,',
+  'в DKLapps/Warehouse. Отступления проектов — задачи в их docs/backlog/ со ссылкой на номер правила,',
   'устаревшие правила — предложения задачами в Warehouse, сводка — docs/archive/audit-<дата>.md.',
   'Закончи сообщение строкой «Статус: …».',
 ].join('\n');

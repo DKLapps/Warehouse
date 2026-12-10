@@ -45,7 +45,7 @@ mkdir -p "$HOME/.claude/hooks"
 H="$HOME/.claude/hooks/warehouse-report.py"
 SRC=$(grep -l -- '--install' Warehouse/hooks/warehouse-report.py */.claude/hooks/warehouse-report.py 2>/dev/null | head -1)
 if [ -n "$SRC" ]; then cp "$SRC" "$H"
-else curl -fsSL --max-time 20 -o "$H" https://raw.githubusercontent.com/dkicekeeper/Warehouse/main/hooks/warehouse-report.py || true; fi
+else curl -fsSL --max-time 20 -o "$H" https://raw.githubusercontent.com/DKLapps/Warehouse/main/hooks/warehouse-report.py || true; fi
 if [ -f "$H" ]; then python3 "$H" --install || true; fi
 ```
 
