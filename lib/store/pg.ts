@@ -838,6 +838,15 @@ export class PgStore implements Store {
          delete from project_docs d where d.repo = f
            and exists (select 1 from project_docs n where n.repo = t and n.path = d.path);
          update project_docs set repo = t where repo = f;
+         -- Closed tasks and launches are keyed by the name too; a row the new name already has wins.
+         delete from closed_tasks x where x.repo = f
+           and exists (select 1 from closed_tasks n where n.repo = t and n.id = x.id);
+         update closed_tasks set repo = t where repo = f;
+         update manager_launches x set status = 'released'
+           where x.repo = f and x.status in ('approved', 'claimed', 'started')
+             and exists (select 1 from manager_launches n where n.repo = t and n.task_id = x.task_id
+               and n.status in ('approved', 'claimed', 'started'));
+         update manager_launches set repo = t where repo = f;
          delete from repos where full_name = f;
        end $wh_rename$;`,
     );

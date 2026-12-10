@@ -331,6 +331,17 @@ describe('a renamed repository', () => {
     expect(items[0]).toMatchObject({ key: `pr:${NEW}#3`, repo: NEW, pr: { repo: NEW, number: 3 } });
   });
 
+  it('keeps the closed tasks and the live launch of the repository under the new name', async () => {
+    await stocked();
+    await store.recordClosedTasks(REPO, [{ id: '2026-12-01-x', title: 'X', status: 'done', pr: 3 }], NOW);
+    const task = { repo: REPO, taskId: '2026-12-02-y', title: 'Y', projectId: null };
+    expect(await store.approveLaunch(task, NOW)).toBe('ok');
+    await apply('repository', repositoryRenamedEvent('Platina', 'PSPlatina'));
+    expect((await store.listClosedTasks(new Date(0))).map((t) => t.repo)).toEqual([NEW]);
+    expect((await store.listLaunches(new Date(0))).map((l) => l.repo)).toEqual([NEW]);
+    expect(await store.approveLaunch({ ...task, repo: NEW }, NOW)).toBe('taken');
+  });
+
   it('before the id column exists, events still register the repository by name', async () => {
     const noIdColumn = Object.assign(Object.create(store), {
       getRepoByGithubId: () => Promise.reject(new Error('column "github_id" does not exist')),
