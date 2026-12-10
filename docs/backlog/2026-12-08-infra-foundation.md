@@ -4,8 +4,8 @@ type: chore
 priority: 2
 size: l
 created: 2026-12-08
-updated: 2026-12-08
-needs-owner: "одобрить дизайн, выбрать имя домена и имя организации GitHub"
+updated: 2026-12-10
+needs-owner: "одобрить дизайн; имя организации GitHub и список репозиториев, затем перенос (шаги в заметках); имя домена; кто управляет DNS baja.kz"
 plan: plans/2026-12-08-infra-design.md
 ---
 # Инфраструктура проектов на двух фундаментах: Cloudflare и Supabase
@@ -24,3 +24,13 @@ plan: plans/2026-12-08-infra-design.md
 
 Заметки: этапы и порядок — в [дизайне](../plans/2026-12-08-infra-design.md); у каждого этапа свой
 план.
+
+Шаги владельца для переноса в организацию (2026-12-09): создать организацию (Free); передать ей
+приложение GitHub Warehouse (Advanced → Transfer ownership, «Only on this account» оставить) и
+поставить его на организацию; перенести репозитории (DesignKit первым, Warehouse последним);
+поставить на организацию приложения Claude, Vercel (переподключить `warehouse` и `auto-parts4x4`) и
+Supabase (интеграция GitHub Dalada); создать в личном аккаунте пустой публичный репозиторий
+`dkicekeeper.github.io` для перенаправлений. Предложенный список: Warehouse, Tenra, Dalada, Platina,
+DesignKit, Baja.kz, tenra-assets; lottie-files, CatPaw, paws-world остаются в личном аккаунте.
+После переноса сессия: перенаправления, ссылки в App Store, секреты организации, правка ссылок
+`dkicekeeper/…` (около 50 файлов, в Warehouse — `STANDARD_REPO` в `lib/domain/standard.ts`).
