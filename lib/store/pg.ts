@@ -253,7 +253,15 @@ function parseRcProjects(v: unknown): Settings['revenuecatProjects'] {
   }
 }
 
+/** How long a read of the macOS job history is reused (`loadJobHistory`). */
+const HISTORY_TTL_MS = 5 * 60_000;
+const HISTORY_DAYS = 14;
+const DAY_MS = 24 * 60 * 60_000;
+
 export class PgStore implements Store {
+  /** The last read of `loadJobHistory`; see there. */
+  private history: { readAt: Date; jobs: Job[] } | null = null;
+
   constructor(private readonly sql: Sql) {}
 
   async loadSnapshot(now: Date): Promise<Snapshot> {
@@ -297,14 +305,25 @@ export class PgStore implements Store {
     };
   }
 
+  /**
+   * macOS jobs only, as `isMacJob` tells them. The board, every recompute and the manager ask for
+   * it — several times a minute — and it is the biggest read of all, while it changes only when a
+   * build finishes. So it is kept for `HISTORY_TTL_MS`; a job this store writes drops the copy at
+   * once, one another server instance writes shows up within the TTL.
+   */
   async loadJobHistory(now: Date): Promise<Job[]> {
-    // macOS jobs only, as `isMacJob` tells them: the history is read on every poll of the board.
-    const rows = await this.sql.query(
-      `select * from jobs where status = 'completed' and completed_at > $1::timestamptz - interval '14 days'
-          and exists (select 1 from unnest(labels) l where l ~* '^(macos|xcode)')`,
-      [ts(now)],
-    );
-    return rows.map(toJob);
+    const cached = this.history;
+    if (!cached || now.getTime() - cached.readAt.getTime() >= HISTORY_TTL_MS || now < cached.readAt) {
+      const rows = await this.sql.query(
+        `select * from jobs where status = 'completed' and completed_at > $1::timestamptz - interval '14 days'
+            and exists (select 1 from unnest(labels) l where l ~* '^(macos|xcode)')`,
+        [ts(now)],
+      );
+      this.history = { readAt: now, jobs: rows.map(toJob) };
+      return this.history.jobs;
+    }
+    const since = now.getTime() - HISTORY_DAYS * DAY_MS;
+    return cached.jobs.filter((j) => j.completedAt !== null && j.completedAt.getTime() > since);
   }
 
   async loadItems(): Promise<StoredItem[]> {
@@ -798,6 +817,7 @@ export class PgStore implements Store {
   }
 
   async renameRepo(from: string, to: string): Promise<void> {
+    this.history = null;
     if (from === to) return;
     // One DO block runs as one statement: a rename half done would leave a repository's rows split
     // between two names. A block takes no parameters, so the names go in as literals: GitHub's names
@@ -881,6 +901,7 @@ export class PgStore implements Store {
   }
 
   async upsertJob(j: Job): Promise<void> {
+    this.history = null;
     await this.sql.query(
       `insert into jobs (id, run_id, repo, name, labels, status, conclusion, created_at, started_at, completed_at)
        values ($1, $2, $3, $4, array(select jsonb_array_elements_text($5::text::jsonb)), $6, $7,
