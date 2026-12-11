@@ -6,6 +6,7 @@ size: s
 created: 2026-12-11
 updated: 2026-12-11
 branch: claude/neon-sql-permission
+pr: 39
 ---
 # SQL в Neon без окна подтверждения
 
