@@ -73,7 +73,7 @@ describe('recompute', () => {
     expect(result).toEqual({ sent: 1, edited: 0, failed: 0 });
     expect(notifier.sent).toHaveLength(1);
     expect(notifier.sent[0]).toMatchObject({ chatId: '42' });
-    expect(notifier.sent[0]?.html).toContain('Apple отклонил App100 1.1');
+    expect(notifier.sent[0]?.html).toContain('Apple отклонил R 1.1');
     const [item] = await store.loadItems();
     expect(item).toMatchObject({ key: 'release:100-v2:rejected', status: 'open', notifiedAt: NOW, telegramMessageId: 100 });
     expect(item?.notifiedText).toBe(notifier.sent[0]?.html);
@@ -166,7 +166,7 @@ describe('recompute', () => {
     const result = await go();
     expect(result).toMatchObject({ sent: 1, failed: 1 });
     expect(notifier.sent).toHaveLength(1);
-    expect(notifier.sent[0]?.html).toContain('Apple отклонил App100 1.1');
+    expect(notifier.sent[0]?.html).toContain('Apple отклонил R 1.1');
     const items = await store.loadItems();
     expect(items.find((i) => i.level === 'request')?.notifiedAt).toEqual(NOW);
     expect(items.find((i) => i.level === 'note')?.notifiedAt).toBeNull();
@@ -209,7 +209,7 @@ describe('recompute', () => {
     await go();
     await rejected({ version: '1.2' });
     expect(await go(minutesFromNow(1))).toEqual({ sent: 0, edited: 1, failed: 0 });
-    expect(notifier.edits).toEqual([{ messageId: 100, html: expect.stringContaining('App100 1.2') }]);
+    expect(notifier.edits).toEqual([{ messageId: 100, html: expect.stringContaining('R 1.2') }]);
     expect(await go(minutesFromNow(2))).toMatchObject({ edited: 0 });
   });
 
