@@ -182,10 +182,32 @@ export function matchApps(
   });
 }
 
+// ---- what each app is called ----
+
+/**
+ * The name the texts use for each app: the project's name when the project has only this app,
+ * otherwise the App Store name up to its first «:», «.», «–» or «—» («Paws World. Cat Match 3» →
+ * «Paws World»). Apps of no project are cut the same way.
+ */
+export function shortAppNames(apps: AppRecord[], projects: { id: string; name: string }[]): Map<string, string> {
+  const projectName = new Map(projects.map((p) => [p.id, p.name]));
+  const count = new Map<string, number>();
+  for (const a of apps) if (a.projectId) count.set(a.projectId, (count.get(a.projectId) ?? 0) + 1);
+  return new Map(
+    apps.map((a) => {
+      const project = a.projectId ? projectName.get(a.projectId) : undefined;
+      if (project && count.get(a.projectId!) === 1) return [a.id, project];
+      const cut = a.name.split(/[:.–—]/)[0]!.trim();
+      return [a.id, cut || a.name];
+    }),
+  );
+}
+
 // ---- what each app has ----
 
 export interface ReleaseSummary {
-  app: { id: string; name: string };
+  /** `label` is the short name the texts use (`shortAppNames`). */
+  app: { id: string; name: string; label: string };
   projectId: string | null;
   live: { id: string; version: string; buildNumber: string | null; buildUploadedAt: Date | null } | null;
   pending: { id: string; version: string; state: string; label: string; since: Date } | null;
@@ -207,8 +229,10 @@ export function releaseSummaries(
   builds: AppBuild[],
   merged: PullRequest[],
   repos: { fullName: string; projectId: string }[],
+  projects: { id: string; name: string }[],
 ): ReleaseSummary[] {
   const projectOf = new Map(repos.map((r) => [r.fullName, r.projectId]));
+  const labels = shortAppNames(apps, projects);
   return apps.map((a) => {
     const mine = versions.filter((v) => v.app === a.id).sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime());
     const live = mine.find((v) => LIVE.has(v.state)) ?? null;
@@ -221,7 +245,7 @@ export function releaseSummaries(
     const after = (d: Date | null | undefined) => (d ? prs.filter((p) => p.updatedAt > d) : null);
     const unbuilt = after(build?.uploadedAt);
     return {
-      app: { id: a.id, name: a.name },
+      app: { id: a.id, name: a.name, label: labels.get(a.id) ?? a.name },
       projectId: a.projectId,
       live: live && { id: live.id, version: live.version, buildNumber: live.buildNumber, buildUploadedAt: live.buildUploadedAt },
       pending: pending && { id: pending.id, version: pending.version, state: pending.state, label: stateLabel(pending.state), since: pending.stateSince ?? pending.createdAt },
@@ -257,7 +281,7 @@ export function releaseAlerts(summaries: ReleaseSummary[], now: Date): DesiredIt
     key, kind, level, projectId: s.projectId, text, sessionId: null, pr: null, repo: null, since,
   });
   for (const s of summaries) {
-    const name = s.app.name;
+    const name = s.app.label;
     const p = s.pending;
     if (p && REJECTED.has(p.state)) {
       const what = p.state === 'METADATA_REJECTED' ? `описание ${name} ${p.version}` : p.state === 'INVALID_BINARY' ? `сборку ${name} ${p.version}` : `${name} ${p.version}`;
@@ -292,14 +316,23 @@ export function releaseAlerts(summaries: ReleaseSummary[], now: Date): DesiredIt
 // ---- the week ----
 
 /** Each project's releases of the week, as lines of the weekly report. */
-export function weekReleaseLines(apps: AppRecord[], versions: AppVersion[], builds: AppBuild[], from: Date, to: Date): Record<string, string[]> {
+export function weekReleaseLines(
+  apps: AppRecord[],
+  versions: AppVersion[],
+  builds: AppBuild[],
+  from: Date,
+  to: Date,
+  projects: { id: string; name: string }[],
+): Record<string, string[]> {
   const out: Record<string, string[]> = {};
+  const labels = shortAppNames(apps.filter((a) => a.projectId), projects);
   const inWeek = (d: Date | null) => !!d && d >= from && d <= to;
   for (const a of apps) {
     if (!a.projectId) continue;
+    const name = labels.get(a.id) ?? a.name;
     const vs = versions.filter((v) => v.app === a.id && inWeek(v.stateSince));
     const pick = (states: Set<string>, label: string) =>
-      vs.filter((v) => states.has(v.state)).map((v) => `${label}: ${a.name} ${v.version}`);
+      vs.filter((v) => states.has(v.state)).map((v) => `${label}: ${name} ${v.version}`);
     const lines = [
       ...pick(LIVE, 'вышла в App Store'),
       ...pick(SENT, 'отправлена в Apple'),
@@ -334,7 +367,7 @@ export function releaseBoard(summaries: ReleaseSummary[], now: Date): Record<str
     if (!s.projectId) continue;
     const p = s.pending;
     const row: ReleaseRow = {
-      app: s.app.name,
+      app: s.app.label,
       live: s.live && { version: s.live.version, days: s.live.buildUploadedAt ? days(s.live.buildUploadedAt, now) : null },
       pending: p && {
         version: p.version,

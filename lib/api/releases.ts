@@ -18,7 +18,7 @@ export interface ReleasesData {
  * The apps, their versions and builds, and what each has; empty before the first read and right
  * after a deploy, when the tables may not exist yet.
  */
-export async function loadReleases(store: Store, snap: Pick<Snapshot, 'repos'>, now: Date): Promise<ReleasesData> {
+export async function loadReleases(store: Store, snap: Pick<Snapshot, 'repos' | 'projects'>, now: Date): Promise<ReleasesData> {
   try {
     const [apps, versions, builds, merged] = await Promise.all([
       store.listApps(),
@@ -27,7 +27,7 @@ export async function loadReleases(store: Store, snap: Pick<Snapshot, 'repos'>, 
       store.listMergedPrs(new Date(now.getTime() - PRS_DAYS * DAY)),
     ]);
     const mine = apps.filter((a) => a.projectId !== null);
-    return { apps, versions, builds, summaries: releaseSummaries(mine, versions, builds, merged, snap.repos) };
+    return { apps, versions, builds, summaries: releaseSummaries(mine, versions, builds, merged, snap.repos, snap.projects) };
   } catch {
     return { apps: [], versions: [], builds: [], summaries: [] };
   }

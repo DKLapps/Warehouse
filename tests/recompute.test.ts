@@ -76,7 +76,7 @@ describe('recompute', () => {
 
   it('a version Apple rejected waits for the owner; it goes once a new one is on its way', async () => {
     const repo = await store.ensureRepo('o/r', 'main', 'R');
-    await store.saveApps([{ id: '100', name: 'App', bundleId: null, projectId: repo!.projectId }], NOW);
+    await store.saveApps([{ id: '100', name: 'App: Long Store Name', bundleId: null, projectId: repo!.projectId }], NOW);
     const v = { app: '100', platform: 'IOS', buildNumber: null, buildUploadedAt: null };
     await store.saveAppReleases(
       '100',
@@ -88,7 +88,7 @@ describe('recompute', () => {
       NOW,
     );
     await go();
-    expect((await store.loadItems()).find((i) => i.key === 'release:v2:rejected')).toMatchObject({ kind: 'release_rejected', level: 'request', text: 'Apple отклонил App 1.1' });
+    expect((await store.loadItems()).find((i) => i.key === 'release:v2:rejected')).toMatchObject({ kind: 'release_rejected', level: 'request', text: 'Apple отклонил R 1.1' });
     await store.saveAppReleases('100', [{ ...v, id: 'v2', version: '1.1', state: 'WAITING_FOR_REVIEW', createdAt: minutesAgo(60) }], [], minutesFromNow(1));
     await go(minutesFromNow(2));
     expect((await store.loadItems()).some((i) => i.key === 'release:v2:rejected')).toBe(false);

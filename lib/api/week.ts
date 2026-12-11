@@ -26,7 +26,7 @@ export async function loadWeek(store: Store, now: Date): Promise<WeekReport> {
   ]);
   const view = buildBacklogView(snap.projects, snap.repos, docs ?? [], now);
   const rel = await loadReleases(store, snap, now);
-  const releases = weekReleaseLines(rel.apps, rel.versions, rel.builds, since, now);
+  const releases = weekReleaseLines(rel.apps, rel.versions, rel.builds, since, now, snap.projects);
   const metrics = rows && docs ? summarize(rows, ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects), 7, now) : null;
   return weeklyReport(
     {
