@@ -5,7 +5,7 @@ priority: 2
 size: m
 created: 2026-12-11
 updated: 2026-12-11
-pr: PRNUM
+pr: 38
 ---
 # Оценки приложений на странице «Отзывы»
 
