@@ -3,7 +3,7 @@ import { handleTick, tickIfDue } from '@/lib/api/tick';
 import type { GithubApp } from '@/lib/github/app';
 import type { PgStore } from '@/lib/store/pg';
 import { testStore } from '../helpers/db';
-import { NOW, minutesAgo, pr } from '../helpers/factories';
+import { NOW, minutesAgo } from '../helpers/factories';
 
 const TOKEN = 'cron_secret';
 let store: PgStore;
@@ -26,8 +26,6 @@ beforeEach(async () => {
       log.push('resync');
       return { drift };
     },
-    enrichPr: async () => {},
-    cancelRun: async () => {},
     failedDeliveriesSince: async () => failedDeliveries,
     syncDocs: async (_store, _now, opts) => {
       docsLog.push(opts?.all ? 'docs:all' : 'docs');
@@ -100,16 +98,16 @@ describe('tick', () => {
     expect((await store.getSources()).find((s) => s.source === 'github_resync')).toMatchObject({ lastOkAt: NOW });
   });
 
-  it('resyncs again only once the last attempt is 14 minutes old', async () => {
-    await store.touchSource('github_resync', minutesAgo(13), true);
+  it('resyncs again only once the last attempt is 55 minutes old: every hourly tick, not more', async () => {
+    await store.touchSource('github_resync', minutesAgo(54), true);
     expect(await (await tick()).json()).toMatchObject({ resync: 'skipped' });
-    await store.touchSource('github_resync', minutesAgo(14), true);
+    await store.touchSource('github_resync', minutesAgo(55), true);
     expect(await (await tick()).json()).toMatchObject({ resync: 'ok' });
     expect(log).toEqual(['recompute', 'resync', 'recompute']);
   });
 
-  it('a failed attempt also waits 14 minutes before the next one', async () => {
-    await store.touchSource('github_resync', minutesAgo(60), true);
+  it('a failed attempt also waits before the next one', async () => {
+    await store.touchSource('github_resync', minutesAgo(120), true);
     await store.touchSource('github_resync', minutesAgo(5), false, 'boom');
     expect(await (await tick()).json()).toMatchObject({ resync: 'skipped' });
   });
@@ -149,7 +147,7 @@ describe('tick', () => {
   });
 
   it('flags webhooks as lost when a resync finds changes no webhook reported', async () => {
-    await store.touchSource('github_resync', minutesAgo(20), true);
+    await store.touchSource('github_resync', minutesAgo(60), true);
     await store.touchSource('github_webhook', minutesAgo(300), true);
     drift = 4;
     await tick();
@@ -171,13 +169,9 @@ describe('tick', () => {
     expect(log).toEqual(['recompute']);
   });
 
-  it('after a resync, sessions named by PR commits get their project, and old events are pruned', async () => {
-    const repo = await store.ensureRepo('o/r', 'main', 'R');
-    await store.upsertSession({ id: 'session_x', title: 'x' });
-    await store.upsertPr(pr({ sessionId: 'session_x' }));
+  it('after a resync, old events are pruned', async () => {
     await store.recordEvent('github_webhook', 'old', {}, minutesAgo(15 * 1440));
     await tick();
-    expect((await store.getSession('session_x'))?.projectId).toBe(repo.projectId);
     expect(await store.recordEvent('github_webhook', 'old', {}, NOW)).toBe('new');
   });
 });
@@ -195,19 +189,19 @@ describe('heartbeat: the tick that rides on ordinary traffic', () => {
       },
     });
 
-  it('runs a full tick when none has run for a minute', async () => {
+  it('runs a full tick when none has run for an hour', async () => {
     expect(await beat()).toBe(true);
     expect(log).toEqual(['resync', 'recompute']);
   });
 
-  it('does nothing within a minute of the last one, however many requests arrive', async () => {
+  it('does nothing within an hour of the last one, however many requests arrive', async () => {
     await beat();
     log = [];
-    expect(await beat(new Date(NOW.getTime() + 20_000))).toBe(false);
-    expect(await beat(new Date(NOW.getTime() + 59_000))).toBe(false);
+    expect(await beat(minutesAgo(-1))).toBe(false);
+    expect(await beat(minutesAgo(-59))).toBe(false);
     expect(log).toEqual([]);
-    expect(await beat(new Date(NOW.getTime() + 61_000))).toBe(true);
-    expect(log).toEqual(['recompute']);
+    expect(await beat(minutesAgo(-61))).toBe(true);
+    expect(log).toEqual(['resync', 'recompute']);
   });
 
   it('a scheduled tick counts as a heartbeat too', async () => {
@@ -229,8 +223,8 @@ describe('heartbeat: the tick that rides on ordinary traffic', () => {
   it('the heartbeat is not shown as a data source of its own', async () => {
     await beat();
     const { buildBoardView } = await import('@/lib/domain/board');
-    const snap = await store.loadSnapshot(NOW);
-    const view = buildBoardView(snap, [], { running: 0, waiting: 0, freeSlotInMin: 0, rows: [] }, await store.getSources(), NOW, await store.getSettings());
+    const snap = await store.loadSnapshot();
+    const view = buildBoardView(snap, [], await store.getSources(), NOW);
     expect(view.warnings).toEqual([]);
   });
 });
@@ -255,10 +249,10 @@ describe('tick: project documents', () => {
     expect(docsLog).toEqual(['docs']);
   });
 
-  it('reads everything again half an hour after the last full read', async () => {
+  it('reads everything again an hour after the last full read', async () => {
     await store.ensureRepo('o/r', 'main', 'R');
-    await store.replaceRepoDocs('o/r', [], 'none', minutesAgo(40));
-    await store.touchSource('docs_sync', minutesAgo(31), true);
+    await store.replaceRepoDocs('o/r', [], 'none', minutesAgo(70));
+    await store.touchSource('docs_sync', minutesAgo(56), true);
     await tick();
     expect(docsLog).toContain('docs:all');
   });

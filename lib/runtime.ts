@@ -29,10 +29,6 @@ export function runRecompute(now: Date = new Date()): Promise<RecomputeResult> {
   return recompute(getStore(), { now, notifier: notifier(), baseUrl: baseUrl() });
 }
 
-export async function enrichPr(repo: string, number: number): Promise<void> {
-  await githubApp()?.enrichPr(getStore(), repo, number);
-}
-
 // Per server instance: once the schema is known to be current, stop asking.
 let migrated = false;
 

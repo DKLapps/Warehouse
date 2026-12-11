@@ -1,4 +1,4 @@
-import { claudeLinks } from '@/lib/domain/manager';
+import { claudeLinks } from '@/lib/domain/claude-link';
 
 /** A page that still has the focus this long after the app's link was followed: no app took it. */
 const WAIT = 1500;

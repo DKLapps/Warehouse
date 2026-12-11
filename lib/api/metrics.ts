@@ -41,7 +41,7 @@ export async function handleMetrics(req: Request, deps: MetricsDeps): Promise<Re
   const { store, now } = deps;
   const today = isoDay(now);
   const [snap, docs, sources, settings] = await Promise.all([
-    store.loadSnapshot(now),
+    store.loadSnapshot(),
     store.listDocs({ bodies: false }).catch(() => []),
     store.getSources(),
     store.getSettings(),

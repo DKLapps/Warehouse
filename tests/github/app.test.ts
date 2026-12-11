@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createGithubApp } from '@/lib/github/app';
 import type { PgStore } from '@/lib/store/pg';
 import { testStore } from '../helpers/db';
-import { NOW, minutesAgo, pr as prFactory, run as runFactory } from '../helpers/factories';
+import { NOW, minutesAgo, pr as prFactory } from '../helpers/factories';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PEM = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
@@ -56,10 +56,6 @@ beforeEach(async () => {
     'GET /installation/repositories': () => ({ repositories: [{ full_name: REPO, name: 'Platina', default_branch: 'main' }] }),
     [`GET /repos/${REPO}/pulls`]: () => [ghPr({ mergeable: undefined })],
     [`GET /repos/${REPO}/pulls/3`]: () => ghPr(),
-    [`GET /repos/${REPO}/pulls/3/commits`]: () => [
-      { commit: { message: 'Add tip\n\nCo-Authored-By: x\nClaude-Session: https://claude.ai/code/session_016AbC' } },
-    ],
-    [`GET /repos/${REPO}/actions/runs`]: () => ({ workflow_runs: [] }),
   };
 });
 
@@ -91,36 +87,11 @@ describe('authentication', () => {
 });
 
 describe('resync', () => {
-  it('registers repositories and stores open PRs with mergeable and the session from the commit trailer', async () => {
+  it('registers repositories and stores open PRs with mergeable, asking nothing about builds or commits', async () => {
     await app().resync(store, NOW);
-    expect((await store.loadSnapshot(NOW)).repos).toMatchObject([{ fullName: REPO, defaultBranch: 'main' }]);
-    expect(await store.getPr(REPO, 3)).toMatchObject({ state: 'open', mergeable: true, sessionId: 'session_016AbC' });
-  });
-
-  it('learns the checks of a PR whose runs finished days ago, by asking for the runs of its head commit', async () => {
-    routes[`GET /repos/${REPO}/actions/runs`] = (call) =>
-      call.path.includes('head_sha=aaa111')
-        ? {
-            workflow_runs: [
-              {
-                id: 8001, name: 'iOS', head_branch: 'claude/infotip-a1', head_sha: 'aaa111', event: 'push',
-                status: 'completed', conclusion: 'success',
-                created_at: minutesAgo(9 * 1440).toISOString(), run_started_at: minutesAgo(9 * 1440).toISOString(),
-                updated_at: minutesAgo(9 * 1440 - 30).toISOString(),
-              },
-            ],
-          }
-        : { workflow_runs: [] };
-    await app().resync(store, NOW);
-    expect((await store.getPr(REPO, 3))?.checks).toBe('success');
-  });
-
-  it('does not ask for commits again once the session is known', async () => {
-    const a = app();
-    await a.resync(store, NOW);
-    calls = [];
-    await a.resync(store, NOW);
-    expect(calls.some((c) => c.path.includes('/commits'))).toBe(false);
+    expect((await store.loadSnapshot()).repos).toMatchObject([{ fullName: REPO, defaultBranch: 'main' }]);
+    expect(await store.getPr(REPO, 3)).toMatchObject({ state: 'open', mergeable: true });
+    expect(calls.some((c) => c.path.includes('/actions/') || c.path.includes('/commits'))).toBe(false);
   });
 
   it('closes a stored PR that GitHub no longer lists as open', async () => {
@@ -130,61 +101,13 @@ describe('resync', () => {
     expect((await store.getPr(REPO, 8))?.state).toBe('merged');
   });
 
-  it('stores the last day of runs, and the jobs of those still going', async () => {
-    const ghRun = (over: Record<string, unknown>) => ({
-      id: 9001,
-      name: 'iOS',
-      head_branch: 'claude/infotip-a1',
-      head_sha: 'aaa111',
-      event: 'push',
-      status: 'completed',
-      conclusion: 'success',
-      created_at: '2026-11-25T06:01:00Z',
-      run_started_at: '2026-11-25T06:01:00Z',
-      updated_at: '2026-11-25T06:40:00Z',
-      ...over,
-    });
-    routes[`GET /repos/${REPO}/actions/runs`] = () => ({
-      workflow_runs: [ghRun({}), ghRun({ id: 9002, status: 'in_progress', conclusion: null })],
-    });
-    routes[`GET /repos/${REPO}/actions/runs/9002/jobs`] = () => ({
-      jobs: [{ id: 7002, run_id: 9002, name: 'build-and-test', labels: ['xcode-27'], status: 'in_progress', conclusion: null, created_at: '2026-11-25T06:01:05Z', started_at: '2026-11-25T06:20:00Z', completed_at: null }],
-    });
-    await app().resync(store, NOW);
-    expect((await store.getRun(9001))?.status).toBe('completed');
-    expect((await store.getRun(9002))?.status).toBe('in_progress');
-    expect(await store.getJob(7002)).toMatchObject({ status: 'in_progress', labels: ['xcode-27'] });
-    expect((await store.getPr(REPO, 3))?.checks).toBe('pending');
-    const listed = calls.find((c) => c.path.startsWith(`/repos/${REPO}/actions/runs?`) && c.path.includes('created='));
-    expect(decodeURIComponent(listed?.path ?? '')).toContain(`created=>=${minutesAgo(1440).toISOString()}`);
-    expect(calls.some((c) => c.path.includes('/runs/9001/jobs'))).toBe(false);
-  });
-
-  it('catches up on a stored live run that has dropped out of the listing', async () => {
-    await store.upsertRun(runFactory({ id: 5, repo: REPO, status: 'in_progress', conclusion: null, completedAt: null, createdAt: minutesAgo(3000) }));
-    routes[`GET /repos/${REPO}/actions/runs/5`] = () => ({
-      id: 5, name: 'CI', head_branch: 'x', head_sha: 's', event: 'push', status: 'completed', conclusion: 'cancelled',
-      created_at: minutesAgo(3000).toISOString(), run_started_at: minutesAgo(3000).toISOString(), updated_at: NOW.toISOString(),
-    });
-    routes[`GET /repos/${REPO}/actions/runs/5/jobs`] = () => ({ jobs: [] });
-    await app().resync(store, NOW);
-    expect(await store.getRun(5)).toMatchObject({ status: 'completed', conclusion: 'cancelled' });
-  });
-
   it('counts as drift what webhooks should have told it long ago, and nothing that is merely fresh', async () => {
     const a = app();
     expect(await a.resync(store, NOW)).toEqual({ drift: 0 }); // PR #3 was updated an hour ago in the fixture… but is new to an empty store
-    // A run the store believes is still going, which GitHub says finished 40 minutes ago.
-    await store.upsertRun(runFactory({ id: 5, repo: REPO, status: 'in_progress', conclusion: null, completedAt: null, createdAt: minutesAgo(90) }));
-    routes[`GET /repos/${REPO}/actions/runs/5`] = () => ({
-      id: 5, name: 'CI', head_branch: 'x', head_sha: 's', event: 'push', status: 'completed', conclusion: 'success',
-      created_at: minutesAgo(90).toISOString(), run_started_at: minutesAgo(90).toISOString(), updated_at: minutesAgo(40).toISOString(),
-    });
-    routes[`GET /repos/${REPO}/actions/runs/5/jobs`] = () => ({ jobs: [] });
     // A PR the store has as open, which GitHub closed 30 minutes ago.
     await store.upsertPr(prFactory({ repo: REPO, number: 8, updatedAt: minutesAgo(600) }));
     routes[`GET /repos/${REPO}/pulls/8`] = () => ghPr({ number: 8, state: 'closed', merged: true, updated_at: minutesAgo(30).toISOString() });
-    expect(await a.resync(store, NOW)).toEqual({ drift: 2 });
+    expect(await a.resync(store, NOW)).toEqual({ drift: 1 });
     expect(await a.resync(store, NOW)).toEqual({ drift: 0 });
   });
 
@@ -209,22 +132,6 @@ describe('resync', () => {
 });
 
 describe('actions', () => {
-  it('cancelRun posts to the cancel endpoint with the installation token', async () => {
-    routes[`POST /repos/${REPO}/actions/runs/9002/cancel`] = () => new Response(null, { status: 202 });
-    await app().cancelRun(REPO, 9002);
-    expect(calls.at(-1)).toEqual({ method: 'POST', path: `/repos/${REPO}/actions/runs/9002/cancel`, auth: 'Bearer ghs_inst' });
-  });
-
-  it('cancelRun for a repository the app is not installed on fails clearly', async () => {
-    await expect(app().cancelRun('someone/else', 1)).rejects.toThrow(/не установлено/);
-  });
-
-  it('enrichPr stores mergeable and the session for one PR', async () => {
-    await store.ensureRepo(REPO, 'main', 'Platina');
-    await app().enrichPr(store, REPO, 3);
-    expect(await store.getPr(REPO, 3)).toMatchObject({ mergeable: true, sessionId: 'session_016AbC' });
-  });
-
   it('failedDeliveriesSince counts deliveries that did not get a 2xx', async () => {
     routes['GET /app/hook/deliveries'] = () => [
       { delivered_at: minutesAgo(5).toISOString(), status_code: 500 },

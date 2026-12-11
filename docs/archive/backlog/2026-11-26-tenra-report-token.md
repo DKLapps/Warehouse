@@ -1,11 +1,10 @@
 ---
-status: blocked
+status: dropped
 type: chore
 priority: 1
 size: s
 created: 2026-11-26
-updated: 2026-11-28
-needs-owner: "в Settings → Environments → Tenra: разрешить хост warehouse-henna-pi.vercel.app, добавить сетевой секрет для него (Authorization, Bearer, значение REPORT_TOKEN из Vercel) и вставить скрипт настройки из hooks/README.md («Уровень окружения»)"
+updated: 2026-12-11
 ---
 # Окружение Tenra: отчёт сессий в Warehouse
 
@@ -19,3 +18,6 @@ needs-owner: "в Settings → Environments → Tenra: разрешить хос�
 Заметки: этой сессии менять чужое окружение нельзя, только владельцу в настройках. Скрипт
 проверен на папке с одним репозиторием Tenra. Разбор причины — задача
 `2026-11-28-project-sessions-silent`.
+
+Отменена 2026-12-11: учёт сессий и запросов ведёт Claude Duet, Warehouse его больше не делает
+(decisions/2026-12-11-product-focus.md).

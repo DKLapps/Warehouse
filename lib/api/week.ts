@@ -15,7 +15,7 @@ const DAY = 86_400_000;
 export async function loadWeek(store: Store, now: Date): Promise<WeekReport> {
   const since = new Date(now.getTime() - 7 * DAY);
   const [snap, settings, items, merged, closed, docs, docsState, rows] = await Promise.all([
-    store.loadSnapshot(now),
+    store.loadSnapshot(),
     store.getSettings(),
     store.loadItems(),
     store.listMergedPrs(since).catch(() => []),

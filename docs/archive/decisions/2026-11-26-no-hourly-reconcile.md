@@ -1,5 +1,5 @@
 ---
-status: active
+status: superseded
 decided: 2026-11-26
 by: claude
 ---

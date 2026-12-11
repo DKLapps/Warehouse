@@ -5,7 +5,7 @@ import { NOW, minutesAgo, minutesFromNow } from '../helpers/factories';
 
 const desired = (over: Partial<DesiredItem> = {}): DesiredItem => ({
   key: 'session:s1',
-  kind: 'session_needs_owner',
+  kind: 'release_rejected',
   level: 'request',
   projectId: 'p1',
   text: 'смержить PR #3',
@@ -61,24 +61,24 @@ describe('reconcileItems', () => {
   });
 
   it('updates text, kind and level of an open item without touching notifiedAt', () => {
-    const d = desired({ text: 'смержить PR #4', kind: 'session_silent', level: 'note' });
+    const d = desired({ text: 'смержить PR #4', kind: 'release_waiting', level: 'note' });
     expect(reconcileItems([stored()], [d], NOW)).toEqual({
       insert: [],
-      update: [{ id: 'i1', patch: { text: 'смержить PR #4', kind: 'session_silent', level: 'note' } }],
+      update: [{ id: 'i1', patch: { text: 'смержить PR #4', kind: 'release_waiting', level: 'note' } }],
     });
   });
 
   it('a note that becomes a request is announced again, even if the note already went out', () => {
-    const note = stored({ kind: 'session_silent', level: 'note', text: 'сессия молчит: жду CI', telegramMessageId: null });
-    const d = desired({ kind: 'session_needs_owner', level: 'request', text: 'проверить сборку 78' });
+    const note = stored({ kind: 'release_waiting', level: 'note', text: 'сессия молчит: жду CI', telegramMessageId: null });
+    const d = desired({ kind: 'release_rejected', level: 'request', text: 'проверить сборку 78' });
     expect(reconcileItems([note], [d], NOW)).toEqual({
       insert: [],
-      update: [{ id: 'i1', patch: { text: 'проверить сборку 78', kind: 'session_needs_owner', level: 'request', notifiedAt: null } }],
+      update: [{ id: 'i1', patch: { text: 'проверить сборку 78', kind: 'release_rejected', level: 'request', notifiedAt: null } }],
     });
   });
 
   it('a request that fades into a note is not announced again', () => {
-    const out = reconcileItems([stored()], [desired({ kind: 'session_silent', level: 'note' })], NOW);
+    const out = reconcileItems([stored()], [desired({ kind: 'release_waiting', level: 'note' })], NOW);
     expect(out.update[0]?.patch).not.toHaveProperty('notifiedAt');
   });
 

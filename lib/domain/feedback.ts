@@ -1,6 +1,6 @@
 /**
  * Feedback (subsystem 6): the App Store reviews of the owner's apps, in one inbox. Which apps there
- * are comes from the passports (`links.store`); a bad new review is a note in «Ждёт вас»; a review
+ * are comes from the passports (`links.store`); a bad new review is a note on the overview; a review
  * worth acting on goes to a Claude session as a task for the project's backlog. Pure: the tick
  * reads Apple (`lib/metrics/reviews.ts`), the store keeps the reviews.
  */
@@ -25,7 +25,7 @@ export interface Review {
 }
 
 export const BODY_LIMIT = 4000;
-/** A review at or below this many stars is a note in «Ждёт вас» while it is new. */
+/** A review at or below this many stars is a note on the overview while it is new. */
 export const LOW_RATING = 2;
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);

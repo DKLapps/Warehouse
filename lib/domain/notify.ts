@@ -1,11 +1,7 @@
-import type { ItemKind } from './attention';
 import type { StoredItem } from './items';
 import type { Project, Settings } from './types';
 
 const MINUTE = 60_000;
-
-/** Requests that may fix themselves within minutes are held back before they reach Telegram. */
-const HELD: ReadonlySet<ItemKind> = new Set(['pr_ready', 'ci_failed']);
 
 export type NotifyAction =
   | {
@@ -69,9 +65,6 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 function links(item: StoredItem, baseUrl: string): string {
   const out: string[] = [];
-  if (item.sessionId?.startsWith('session_')) {
-    out.push(`<a href="https://claude.ai/code/${item.sessionId}">сессия</a>`);
-  }
   if (item.pr) out.push(`<a href="https://github.com/${item.pr.repo}/pull/${item.pr.number}">PR</a>`);
   out.push(`<a href="${baseUrl}">панель</a>`);
   return out.join(' · ');
@@ -118,9 +111,9 @@ function formatDigest(
     }
     for (const i of items) if (hidden > 0 || !add(line(i))) hidden++;
   };
-  section('Ждёт вас', requests);
+  section('Нужно от вас', requests);
   section('Заметки', notes);
-  // The sections (metrics, the manager) follow the items, and only while everything above fitted.
+  // The sections (metrics) follow the items, and only while everything above fitted.
   for (const sec of sections) {
     if (sec.lines.length === 0 || hidden > 0) continue;
     if (parts.length > 0) add('');
@@ -143,7 +136,7 @@ export function planNotifications(
   now: Date,
   cfg: Settings,
   baseUrl: string,
-  /** More of the morning digest (yesterday's numbers, the manager); it goes out for them alone. */
+  /** More of the morning digest (yesterday's numbers); it goes out for them alone. */
   sections: DigestSection[] = [],
 ): NotifyPlan {
   if (cfg.telegramChatId === null || inQuietHours(now, cfg)) return { actions: [], digestDue: false };
@@ -152,11 +145,7 @@ export function planNotifications(
   const nameOf = (i: StoredItem) => (i.projectId ? names.get(i.projectId) : undefined) ?? 'Без проекта';
   const open = items.filter((i) => i.status === 'open');
   const pending = open.filter((i) => i.notifiedAt === null);
-  const due = pending.filter(
-    (i) =>
-      i.level === 'request' &&
-      (!HELD.has(i.kind) || now.getTime() - i.firstSeenAt.getTime() >= cfg.notifyDelayMin * MINUTE),
-  );
+  const due = pending.filter((i) => i.level === 'request');
 
   const actions: NotifyAction[] = [];
   for (const i of open) {

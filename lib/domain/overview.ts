@@ -1,25 +1,24 @@
 import type { BacklogSummary, TaskRow } from './backlog';
 import type { ItemKind } from './attention';
-import type { AttentionRow, BoardView, ProjectView } from './board';
-import type { MacHistory } from './mac-history';
+import type { BoardView, ProjectView } from './board';
 import type { ReleaseRow } from './releases';
 import type { StandardSummary } from './standard';
 
 /**
- * The overview page arranged from what /api/board sends: one list of everything that waits for
- * the owner (the service's items and the tasks the projects' docs mark), the four numbers at the
- * top, and a card per project.
+ * The overview page arranged from what /api/board sends: one list of what needs the owner (the
+ * service's signals and the tasks the projects' docs mark), the numbers at the top, and a card per
+ * project.
  */
 
 export type BoardResponse = BoardView & {
   backlog?: BacklogSummary;
-  macBuilds?: MacHistory;
   standard?: StandardSummary;
   /** Each project's apps: App Store, Apple's review, TestFlight. */
   releases?: Record<string, ReleaseRow[]>;
 };
 
-export type InboxTab = 'sessions' | 'prs' | 'tasks';
+/** product: releases, reviews, metrics; tasks: the backlog and the standard. */
+export type InboxTab = 'product' | 'tasks';
 
 export interface InboxRow {
   key: string;
@@ -34,23 +33,13 @@ export interface InboxRow {
   ageMin: number | null;
   /** Days since a task's `updated` day; null for a service item or a task without a date. */
   ageDays: number | null;
-  item?: AttentionRow;
+  item?: BoardView['attention'][number];
   task?: TaskRow;
 }
 
 export const KIND_LABEL: Record<ItemKind, string> = {
-  session_needs_owner: 'просьба сессии',
-  session_unknown: 'без статуса',
-  session_silent: 'сессия молчит',
-  session_stale: 'отчёт устарел',
-  session_reconcile: 'заметка',
-  pr_ready: 'PR готов',
-  ci_failed: 'CI упал',
-  main_red: 'main красный',
   metrics_trial_cost: 'реклама',
-  manager_failed: 'менеджер',
   task_stalled: 'задача стоит',
-  pr_stalled: 'PR стоит',
   audit_due: 'аудит',
   standard_issues: 'стандарт',
   review_low: 'отзыв',
@@ -61,8 +50,8 @@ export const KIND_LABEL: Record<ItemKind, string> = {
   build_unsent: 'не отправлено',
 };
 
-const TASK_KINDS = new Set<ItemKind>(['task_stalled', 'audit_due', 'standard_issues', 'review_low']);
-const tabOf = (kind: ItemKind): InboxTab => (kind.startsWith('session_') ? 'sessions' : TASK_KINDS.has(kind) ? 'tasks' : 'prs');
+const TASK_KINDS = new Set<ItemKind>(['task_stalled', 'audit_due', 'standard_issues']);
+const tabOf = (kind: ItemKind): InboxTab => (TASK_KINDS.has(kind) ? 'tasks' : 'product');
 
 /** Whole days from a task's `updated` day to today's (UTC) date; null without a readable day. */
 function daysSince(day: string | null, now: Date): number | null {
@@ -106,31 +95,26 @@ export function buildInbox(board: BoardResponse, now: Date): InboxRow[] {
 export interface Kpis {
   requests: number;
   ownerTasks: number;
-  sessionsWorking: number;
-  sessionsSilent: number;
-  queueRunning: number;
-  queueWaiting: number;
-  freeSlotInMin: number | null;
   openTasks: number;
   inProgress: number;
   ready: number;
+  /** Projects the standard checks, and how many of them keep to it. */
+  standardChecked: number;
+  standardOk: number;
 }
 
 export function kpis(board: BoardResponse): Kpis {
-  const sessions = board.projects.flatMap((p) => p.sessions);
   const counts = Object.values(board.backlog?.byProject ?? {});
   const sum = (f: (c: (typeof counts)[number]) => number) => counts.reduce((n, c) => n + f(c), 0);
+  const reports = Object.values(board.standard?.byProject ?? {}).filter((r) => r.state !== 'unknown');
   return {
     requests: board.attention.filter((a) => a.level === 'request').length,
     ownerTasks: board.backlog?.ownerTasks.length ?? 0,
-    sessionsWorking: sessions.filter((s) => s.state === 'working' && s.working).length,
-    sessionsSilent: sessions.filter((s) => s.state === 'working' && !s.working).length,
-    queueRunning: board.queue.running,
-    queueWaiting: board.queue.waiting,
-    freeSlotInMin: board.queue.freeSlotInMin,
     openTasks: sum((c) => c.open),
     inProgress: sum((c) => c.inProgress),
     ready: sum((c) => c.ready),
+    standardChecked: reports.length,
+    standardOk: reports.filter((r) => r.state === 'ok').length,
   };
 }
 
@@ -143,22 +127,16 @@ export interface TaskSegments {
 }
 
 export interface ProjectCard {
-  id: string | null;
+  id: string;
   name: string;
   stage: string | null;
   /** The milestone from the passport (`next:`). */
   next: { title: string; date: string | null } | null;
-  /** What waits for the owner here: requests from sessions and broken CI, by the board's items. */
+  /** What needs the owner here, by the board's items. */
   requests: number;
-  broken: boolean;
   segments: TaskSegments | null;
   openTasks: number;
-  sessions: number;
-  sessionsWorking: number;
-  prs: number;
-  /** Minutes since the newest session, PR or build; null when nothing happened. */
-  lastActivityMin: number | null;
-  /** How the project keeps to the standard; null for sessions without a project. */
+  /** How the project keeps to the standard; null until a report exists. */
   standard: { state: 'ok' | 'issues' | 'unknown'; issues: number } | null;
   /** The project's apps in the App Store and TestFlight; empty for a project with none. */
   releases: ReleaseRow[];
@@ -168,15 +146,13 @@ export function projectCards(board: BoardResponse): ProjectCard[] {
   const byProject = board.backlog?.byProject ?? {};
   return board.projects.map((p: ProjectView) => {
     const mine = board.attention.filter((a) => a.project === p.name);
-    const docs = p.id ? byProject[p.id] : undefined;
-    const ages = [...p.sessions, ...p.prs, ...p.runs].map((x) => x.ageMin);
+    const docs = byProject[p.id];
     return {
       id: p.id,
       name: p.name,
       stage: docs?.stage ?? null,
       next: docs?.next ?? null,
       requests: mine.filter((a) => a.level === 'request').length,
-      broken: mine.some((a) => a.kind === 'ci_failed' || a.kind === 'main_red'),
       segments: docs
         ? {
             needsOwner: docs.needsOwner,
@@ -187,23 +163,11 @@ export function projectCards(board: BoardResponse): ProjectCard[] {
           }
         : null,
       openTasks: docs?.open ?? 0,
-      sessions: p.sessions.length,
-      sessionsWorking: p.sessions.filter((s) => s.state === 'working' && s.working).length,
-      prs: p.prs.length,
-      lastActivityMin: ages.length > 0 ? Math.min(...ages) : null,
       standard: (() => {
-        const r = p.id ? board.standard?.byProject[p.id] : undefined;
+        const r = board.standard?.byProject[p.id];
         return r ? { state: r.state, issues: r.issues } : null;
       })(),
-      releases: (p.id ? board.releases?.[p.id] : undefined) ?? [],
+      releases: board.releases?.[p.id] ?? [],
     };
   });
-}
-
-/** The session and PR an item points at, found by their addresses in the board's projects. */
-export function relatedOf(board: BoardResponse, item: AttentionRow) {
-  const project = board.projects.find((p) => p.name === item.project) ?? null;
-  const session = item.sessionUrl ? (project?.sessions.find((s) => s.url === item.sessionUrl) ?? null) : null;
-  const pr = item.prUrl ? (project?.prs.find((x) => x.url === item.prUrl) ?? null) : null;
-  return { project, session, pr };
 }

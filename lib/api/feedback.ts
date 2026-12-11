@@ -21,9 +21,9 @@ const empty = (status: number) => new Response(null, { status });
 /** The «Отзывы» page: the newest reviews of every app, and how the reading goes. */
 export async function handleFeedback(deps: FeedbackDeps): Promise<Response> {
   if (!(await deps.isOwner())) return empty(401);
-  const { store, now } = deps;
+  const { store } = deps;
   // Right after a deploy the table may not exist yet (the tick creates it): the page still opens.
-  const [snap, reviews, sources] = await Promise.all([store.loadSnapshot(now), store.listReviews().catch(() => []), store.getSources()]);
+  const [snap, reviews, sources] = await Promise.all([store.loadSnapshot(), store.listReviews().catch(() => []), store.getSources()]);
   const h = sources.find((s) => s.source === 'appstore_reviews');
   const body: FeedbackResponse = {
     reviews: reviews.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),

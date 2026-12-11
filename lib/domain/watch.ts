@@ -1,8 +1,8 @@
 /**
  * The watchdog: work that has gone quiet without anyone saying so. A task «в работе» nobody has
- * touched for a week, a PR that sits open with nothing to do on it, an audit that is overdue, a
- * project that has drifted from the standard. Each becomes a note in «Ждёт вас»: nothing here is a
- * request, it is something the owner would otherwise only find by looking. The texts carry no
+ * touched for a week, an audit that is overdue, a project that has drifted from the standard. Each
+ * becomes a note on the overview: nothing here is a request, it is something the owner would
+ * otherwise only find by looking. The texts carry no
  * running count of days (the inbox shows the age from `since`): a dismissed note comes back only
  * when its text changes. Pure; `recompute` gathers the facts.
  */
@@ -10,10 +10,10 @@ import { plural } from '@/components/format';
 import type { DesiredItem } from './attention';
 import type { TaskRow } from './backlog';
 import type { StandardSummary } from './standard';
-import type { PullRequest, Repo } from './types';
+import type { PullRequest } from './types';
 
 /** How many days of quiet make each kind of work stalled. */
-export const WATCH = { taskDays: 7, prDays: 3, auditDays: 30 } as const;
+export const WATCH = { taskDays: 7, auditDays: 30 } as const;
 
 const DAY = 86_400_000;
 const daysSince = (from: Date, now: Date) => Math.floor((now.getTime() - from.getTime()) / DAY);
@@ -22,12 +22,10 @@ const parseDay = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new
 export interface WatchInput {
   tasks: TaskRow[];
   prs: PullRequest[];
-  repos: Repo[];
   standard: StandardSummary | null;
 }
 
 export function watchAlerts(input: WatchInput, now: Date): DesiredItem[] {
-  const projectOf = new Map(input.repos.map((r) => [r.fullName, r.projectId]));
   const items: DesiredItem[] = [];
   const note = { level: 'note' as const, sessionId: null, pr: null };
 
@@ -48,25 +46,6 @@ export function watchAlerts(input: WatchInput, now: Date): DesiredItem[] {
       repo: t.repo,
       text: `задача в работе без движения: ${t.title}`,
       since: updated,
-    });
-  }
-
-  for (const p of input.prs) {
-    if (p.state !== 'open') continue;
-    // A red PR or one ready to merge is already an item of its own.
-    if (p.checks === 'failure' || (p.checks === 'success' && p.mergeable === true)) continue;
-    const quiet = daysSince(p.updatedAt, now);
-    if (quiet < WATCH.prDays) continue;
-    items.push({
-      ...note,
-      key: `watch:pr:${p.repo}#${p.number}`,
-      kind: 'pr_stalled',
-      projectId: projectOf.get(p.repo) ?? null,
-      repo: p.repo,
-      sessionId: p.sessionId,
-      pr: { repo: p.repo, number: p.number },
-      text: `PR #${p.number} ${p.title}${p.draft ? ' (черновик)' : ''} — без движения`,
-      since: p.updatedAt,
     });
   }
 

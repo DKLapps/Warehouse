@@ -12,27 +12,19 @@ import { Skeleton } from './ui/skeleton';
 
 interface SettingsView {
   settings: {
-    workingTtlMin: number;
-    notifyDelayMin: number;
     quietStart: string;
     quietEnd: string;
     timezone: string;
-    macosLimit: number | null;
-    observedMacosLimit: number | null;
   };
   telegram: { bound: boolean; linkCode: { code: string; expiresAt: string } | null };
   projects: { id: string; name: string; repos: string[] }[];
-  looseSessions: { id: string; title: string | null }[];
   sources: { source: string; lastOkAt: string | null; lastErrorAt: string | null; note: string | null }[];
   metrics: { trialCostLimit: number; inDigest: boolean; revenuecatProjects: { id: string; name: string; projectId: string | null }[] };
-  manager: { mode: 'off' | 'propose' | 'auto'; dailyLimit: number; concurrentLimit: number };
 }
 
 const SOURCES: Record<string, string> = {
   github_webhook: 'Вебхуки GitHub',
   github_resync: 'Сверка с GitHub',
-  session_hook: 'Отчёты сессий (хук)',
-  reconcile: 'Сверка списка сессий',
   actions_schedule: 'Расписание GitHub Actions',
   vercel_cron: 'Cron Vercel (сводка)',
   appstore_reviews: 'Отзывы App Store',
@@ -91,7 +83,6 @@ export function Settings() {
           <Rules view={view} send={send} />
           <Telegram view={view} send={send} />
           <ProjectsBlock view={view} send={send} />
-          <ManagerSettings view={view} send={send} />
           <MetricsBlock view={view} send={send} />
           <Sources view={view} />
           <form action="/auth/signout" method="post">
@@ -120,85 +111,26 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 
 function Rules({ view, send }: { view: SettingsView; send: Send }) {
   const s = view.settings;
-  const [ttl, setTtl] = useState(String(s.workingTtlMin));
-  const [delay, setDelay] = useState(String(s.notifyDelayMin));
   const [start, setStart] = useState(s.quietStart);
   const [end, setEnd] = useState(s.quietEnd);
-  const [limit, setLimit] = useState(s.macosLimit === null ? '' : String(s.macosLimit));
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    void send({
-      action: 'update',
-      settings: {
-        workingTtlMin: Number(ttl),
-        notifyDelayMin: Number(delay),
-        quietStart: start,
-        quietEnd: end,
-        macosLimit: limit.trim() === '' ? null : Number(limit),
-      },
-    });
+    void send({ action: 'update', settings: { quietStart: start, quietEnd: end } });
   };
 
   return (
     <Block title="Правила">
       <form onSubmit={save} className="space-y-3">
-        <label className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">Сколько верить «работаю» без новостей, мин</span>
-          <Input className="w-24" inputMode="numeric" value={ttl} onChange={(e) => setTtl(e.target.value)} />
-        </label>
-        <label className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">Задержка перед «готов к мержу» и «CI упал» в Telegram, мин</span>
-          <Input className="w-24" inputMode="numeric" value={delay} onChange={(e) => setDelay(e.target.value)} />
-        </label>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">Тихие часы ({s.timezone})</span>
+          <span className="min-w-56 flex-1">
+            Тихие часы ({s.timezone})
+            <span className="block text-xs text-muted-foreground">В это время Telegram молчит; утренняя сводка приходит после них.</span>
+          </span>
           <Input aria-label="Начало тихих часов" type="time" className="w-auto" value={start} onChange={(e) => setStart(e.target.value)} />
           <span>—</span>
           <Input aria-label="Конец тихих часов" type="time" className="w-auto" value={end} onChange={(e) => setEnd(e.target.value)} />
         </div>
-        <label className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">
-            Одновременных сборок macOS
-            <span className="block text-xs text-muted-foreground">
-              Пусто — брать наблюдаемое: {s.observedMacosLimit ?? 'пока не известно'}
-            </span>
-          </span>
-          <Input className="w-24" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="авто" />
-        </label>
-        <Button type="submit" className="self-start">Сохранить</Button>
-      </form>
-    </Block>
-  );
-}
-
-function ManagerSettings({ view, send }: { view: SettingsView; send: Send }) {
-  const m = view.manager;
-  // «Запускает сам» needs an executor, and sessions cannot start sessions yet (docs/manager.md).
-  const [mode, setMode] = useState(m.mode === 'auto' ? 'propose' : m.mode);
-  const [daily, setDaily] = useState(String(m.dailyLimit));
-  const concurrent = String(m.concurrentLimit);
-  const save = (e: React.FormEvent) => {
-    e.preventDefault();
-    void send({ action: 'update', settings: { managerMode: mode, managerDailyLimit: Number(daily), managerConcurrentLimit: Number(concurrent) } });
-  };
-  return (
-    <Block title="Менеджер">
-      <form onSubmit={save} className="space-y-3">
-        <label className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">
-            Режим
-            <span className="block text-xs text-muted-foreground">Готовые задачи с кнопкой «Запустить» на странице «Задачи и планы».</span>
-          </span>
-          <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-            <NativeSelectOption value="propose">Предлагает</NativeSelectOption>
-            <NativeSelectOption value="off">Выключен</NativeSelectOption>
-          </NativeSelect>
-        </label>
-        <label className="flex flex-wrap items-center gap-2">
-          <span className="min-w-56 flex-1">Предлагать задач, не больше</span>
-          <Input className="w-24" inputMode="numeric" value={daily} onChange={(e) => setDaily(e.target.value)} />
-        </label>
         <Button type="submit" className="self-start">Сохранить</Button>
       </form>
     </Block>
@@ -219,7 +151,7 @@ function MetricsBlock({ view, send }: { view: SettingsView; send: Send }) {
         <label className="flex flex-wrap items-center gap-2">
           <span className="min-w-56 flex-1">
             Порог цены пробного за 7 дней
-            <span className="block text-xs text-muted-foreground">Дороже — заметка в «Ждёт вас». В валюте рекламного счёта.</span>
+            <span className="block text-xs text-muted-foreground">Дороже — заметка на обзоре. В валюте рекламного счёта.</span>
           </span>
           <Input className="w-24" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
         </label>
@@ -296,28 +228,6 @@ function ProjectsBlock({ view, send }: { view: SettingsView; send: Send }) {
       {view.projects.map((p) => (
         <ProjectRow key={p.id} project={p} all={view.projects} send={send} />
       ))}
-      {view.looseSessions.length > 0 && (
-        <div className="border-t border-border pt-3">
-          <p className="mb-2 text-xs text-muted-foreground">Сессии без проекта</p>
-          {view.looseSessions.map((s) => (
-            <label key={s.id} className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="min-w-40 flex-1 break-words">{s.title ?? s.id}</span>
-              <NativeSelect
-                size="sm"
-                defaultValue=""
-                onChange={(e) => e.target.value && send({ action: 'assignSession', sessionId: s.id, projectId: e.target.value })}
-              >
-                <NativeSelectOption value="">проект…</NativeSelectOption>
-                {view.projects.map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
-                    {p.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </label>
-          ))}
-        </div>
-      )}
     </Block>
   );
 }

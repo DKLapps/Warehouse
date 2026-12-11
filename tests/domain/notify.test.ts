@@ -16,7 +16,7 @@ const CFG: Settings = { ...DEFAULT_SETTINGS, telegramChatId: '42', lastDigestAt:
 const item = (over: Partial<StoredItem> = {}): StoredItem => ({
   id: 'i1',
   key: 'session:session_abc',
-  kind: 'session_needs_owner',
+  kind: 'release_rejected',
   level: 'request',
   projectId: 'p1',
   text: 'смержить PR #3',
@@ -69,21 +69,13 @@ describe('inQuietHours', () => {
 });
 
 describe('formatItem', () => {
-  it('shows project, text and links to the session and the board', () => {
-    expect(formatItem(item(), 'Tenra', BASE)).toBe(
-      '<b>Tenra</b> · смержить PR #3\n' +
-        '<a href="https://claude.ai/code/session_abc">сессия</a> · <a href="https://warehouse.example">панель</a>',
-    );
+  it('shows project, text and a link to the board, and never one to a session', () => {
+    expect(formatItem(item(), 'Tenra', BASE)).toBe('<b>Tenra</b> · смержить PR #3\n<a href="https://warehouse.example">панель</a>');
   });
 
   it('links the pull request when there is one', () => {
     const text = formatItem(item({ sessionId: null, pr: { repo: 'o/r', number: 3 } }), 'Tenra', BASE);
     expect(text).toContain('<a href="https://github.com/o/r/pull/3">PR</a>');
-    expect(text).not.toContain('сессия');
-  });
-
-  it('does not link a local session, which has no web address', () => {
-    expect(formatItem(item({ sessionId: '20e570d0-daba-559b-8477-09337c2e3975' }), 'Tenra', BASE)).not.toContain('claude.ai');
   });
 
   it('escapes HTML in the text and the project name', () => {
@@ -111,15 +103,8 @@ describe('planNotifications', () => {
     });
   });
 
-  it('sends main_red at once', () => {
-    expect(plan([item({ kind: 'main_red', firstSeenAt: NOON })]).actions).toHaveLength(1);
-  });
-
-  it('holds pr_ready and ci_failed for 5 minutes', () => {
-    for (const kind of ['pr_ready', 'ci_failed'] as const) {
-      expect(plan([item({ kind, firstSeenAt: minutesAgo(4, NOON) })]).actions).toEqual([]);
-      expect(plan([item({ kind, firstSeenAt: minutesAgo(5, NOON) })]).actions).toHaveLength(1);
-    }
+  it('holds no request back: every kind goes out at once', () => {
+    expect(plan([item({ kind: 'build_unsent', firstSeenAt: NOON })]).actions).toHaveLength(1);
   });
 
   it('sends each request as its own message', () => {
@@ -128,7 +113,7 @@ describe('planNotifications', () => {
   });
 
   it('never sends a note on its own', () => {
-    expect(plan([item({ level: 'note', kind: 'session_unknown' })]).actions).toEqual([]);
+    expect(plan([item({ level: 'note', kind: 'task_stalled' })]).actions).toEqual([]);
   });
 
   it('skips items already notified, dismissed, snoozed or resolved', () => {
@@ -167,7 +152,7 @@ describe('planNotifications', () => {
   it('the first minute after quiet hours sends one digest with the night’s requests and the notes', () => {
     const morning = almaty('08:00', '2026-11-26');
     const req = item({ id: 'r', firstSeenAt: minutesAgo(300, morning) });
-    const note = item({ id: 'n', key: 'session:n', level: 'note', kind: 'session_unknown', text: 'без статуса: хвост' });
+    const note = item({ id: 'n', key: 'session:n', level: 'note', kind: 'task_stalled', text: 'без статуса: хвост' });
     const out = plan([req, note], morning);
     expect(out.digestDue).toBe(true);
     expect(out.actions).toHaveLength(1);
@@ -181,7 +166,7 @@ describe('planNotifications', () => {
   it('a digest stays under Telegram’s limit: long lines are cut and the overflow is counted', () => {
     const morning = almaty('08:00', '2026-11-26');
     const notes = Array.from({ length: 60 }, (_, i) =>
-      item({ id: `n${i}`, key: `session:n${i}`, level: 'note', kind: 'session_reconcile', text: `заметка ${i} ` + 'я'.repeat(590) }),
+      item({ id: `n${i}`, key: `session:n${i}`, level: 'note', kind: 'standard_issues', text: `заметка ${i} ` + 'я'.repeat(590) }),
     );
     const [a] = plan(notes, morning).actions;
     expect(a?.type).toBe('send');
@@ -198,7 +183,7 @@ describe('planNotifications', () => {
   it('a digest names the requests it carries, so they can be sent alone if it fails', () => {
     const morning = almaty('08:00', '2026-11-26');
     const req = item({ id: 'r', firstSeenAt: minutesAgo(300, morning) });
-    const note = item({ id: 'n', key: 'session:n', level: 'note', kind: 'session_unknown' });
+    const note = item({ id: 'n', key: 'session:n', level: 'note', kind: 'task_stalled' });
     const [a] = plan([req, note], morning).actions;
     expect(a).toMatchObject({ digest: true, fallback: [{ itemId: 'r', text: formatItem(req, 'Tenra', BASE) }] });
   });
@@ -206,7 +191,7 @@ describe('planNotifications', () => {
   it('once the digest is recorded, the same morning sends nothing more for those items', () => {
     const morning = almaty('08:01', '2026-11-26');
     const cfg = { ...CFG, lastDigestAt: almaty('08:00', '2026-11-26') };
-    const note = item({ level: 'note', kind: 'session_unknown' });
+    const note = item({ level: 'note', kind: 'task_stalled' });
     expect(plan([note], morning, cfg)).toEqual({ actions: [], digestDue: false });
   });
 
@@ -216,7 +201,7 @@ describe('planNotifications', () => {
 
   it('a note that appears after the morning digest waits for the next morning', () => {
     const cfg = { ...CFG, lastDigestAt: almaty('08:00', '2026-11-26') };
-    const note = item({ level: 'note', kind: 'session_silent' });
+    const note = item({ level: 'note', kind: 'audit_due' });
     expect(plan([note], almaty('15:00', '2026-11-26'), cfg).actions).toEqual([]);
     const next = plan([note], almaty('08:00', '2026-11-27'), cfg);
     expect(next.actions).toHaveLength(1);
@@ -224,7 +209,7 @@ describe('planNotifications', () => {
   });
 
   it('a digest is due on first run, when none was ever sent', () => {
-    const note = item({ level: 'note', kind: 'session_silent' });
+    const note = item({ level: 'note', kind: 'audit_due' });
     expect(plan([note], NOON, { ...CFG, lastDigestAt: null })).toMatchObject({ digestDue: true, actions: [{ digest: true }] });
   });
 
@@ -235,7 +220,7 @@ describe('planNotifications', () => {
       expect.objectContaining({ type: 'send', digest: true, itemIds: [], text: expect.stringContaining('<b>Цифры за вчера</b>') }),
     ]);
     expect(only.actions[0]?.type === 'send' && only.actions[0].text).toContain('• Tenra: 21 установка, 1 пробный, реклама $9');
-    const note = item({ id: 'n', key: 'session:n', level: 'note', kind: 'session_unknown', text: 'без статуса: хвост' });
+    const note = item({ id: 'n', key: 'session:n', level: 'note', kind: 'task_stalled', text: 'без статуса: хвост' });
     const [a] = planNotifications([note], PROJECTS, morning, CFG, BASE, [{ title: 'Цифры за вчера', lines: ['Tenra: 21 установка'] }]).actions;
     expect(a?.type === 'send' && a.text.indexOf('хвост')).toBeLessThan(a?.type === 'send' ? a.text.indexOf('Цифры за вчера') : -1);
   });
@@ -252,12 +237,6 @@ describe('planNotifications', () => {
 
   it('numbers do not go out outside the morning digest', () => {
     expect(planNotifications([], PROJECTS, NOON, CFG, BASE, [{ title: 'Цифры за вчера', lines: ['Tenra: 21 установка'] }]).actions).toEqual([]);
-  });
-
-  it('a held request is left out of the digest and goes out on its own when its delay passes', () => {
-    const morning = almaty('08:00', '2026-11-26');
-    const held = item({ kind: 'pr_ready', firstSeenAt: minutesAgo(2, morning) });
-    expect(plan([held], morning)).toEqual({ actions: [], digestDue: true });
   });
 
   it('uses «Без проекта» for an item with no project', () => {

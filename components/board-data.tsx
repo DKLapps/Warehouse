@@ -6,10 +6,11 @@ import type { BoardResponse } from '@/lib/domain/overview';
 
 /**
  * The board, fetched once for every page of the service: the shell counts from it, the overview
- * and the projects page draw it. Polls every 15 s and on return to the tab.
+ * and the projects page draw it. Read when the site opens, after an action, and when the owner
+ * comes back to a tab left for a while. No polling: every read wakes the database.
  */
 
-const POLL_MS = 15_000;
+const STALE_MS = 10 * 60_000;
 
 export type Act = (url: string, body?: unknown) => Promise<void>;
 
@@ -41,8 +42,10 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
   const [now, setNow] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
+  const loadedAt = useRef(0);
 
   const load = useCallback(async () => {
+    loadedAt.current = Date.now();
     try {
       const res = await fetch('/api/board', { cache: 'no-store' });
       if (res.status === 401) {
@@ -61,15 +64,12 @@ export function BoardProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     alive.current = true;
     const first = setTimeout(load, 0);
-    // A hidden tab does not poll: it catches up when it is shown again.
-    const poll = setInterval(() => document.visibilityState === 'visible' && load(), POLL_MS);
     const clock = setInterval(() => setNow(new Date()), 5000);
-    const onVisible = () => document.visibilityState === 'visible' && load();
+    const onVisible = () => document.visibilityState === 'visible' && Date.now() - loadedAt.current > STALE_MS && load();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       alive.current = false;
       clearTimeout(first);
-      clearInterval(poll);
       clearInterval(clock);
       document.removeEventListener('visibilitychange', onVisible);
     };
