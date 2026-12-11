@@ -32,9 +32,27 @@ interface Point {
   localSpend?: { amount?: string | number; currency?: string };
 }
 
+type Meta = { id?: unknown; campaignId?: unknown; adamId?: unknown; promotedObjectId?: unknown; app?: { adamId?: unknown } };
+
+/** The App Store id a campaign or report row names: Platform API 1.0 `promotedObjectId`, v5 `adamId`. */
+function appOf(m: Meta | undefined): string | null {
+  const v = m?.promotedObjectId ?? m?.adamId ?? m?.app?.adamId;
+  return v != null && v !== '' ? String(v) : null;
+}
+
+/** Campaign id → App Store id, from the campaign list. */
+export function campaignApps(campaigns: Meta[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const c of campaigns) {
+    const app = appOf(c);
+    if (app && c.id != null) out.set(String(c.id), app);
+  }
+  return out;
+}
+
 /** The campaigns report's daily points, added up per app (campaign id → App Store id in `apps`). */
 export function parseCampaignReport(body: unknown, apps: Map<string, string>): MetricDay[] {
-  const rows = ((body as { result?: { rows?: unknown[] } })?.result?.rows ?? []) as { metadata?: { id?: unknown; adamId?: unknown }; granularMetrics?: Point[] }[];
+  const rows = ((body as { result?: { rows?: unknown[] } })?.result?.rows ?? []) as { metadata?: Meta; granularMetrics?: Point[] }[];
   const sums = new Map<string, MetricDay>();
   const add = (app: string, day: string, metric: MetricName, value: number, unit: string) => {
     const key = `${app}\t${day}\t${metric}`;
@@ -44,7 +62,7 @@ export function parseCampaignReport(body: unknown, apps: Map<string, string>): M
   };
   for (const r of rows) {
     // The row's own app first: the campaign list leaves deleted campaigns out.
-    const app = r.metadata?.adamId != null ? String(r.metadata.adamId) : apps.get(String(r.metadata?.id));
+    const app = appOf(r.metadata) ?? apps.get(String(r.metadata?.campaignId ?? r.metadata?.id));
     if (!app) continue;
     for (const p of r.granularMetrics ?? []) {
       if (!p.date) continue;
@@ -103,8 +121,8 @@ export async function fetchAdsDays(cfg: AdsConfig, from: string, to: string, fet
     return res.json() as Promise<unknown>;
   };
 
-  const campaigns = (await queryAll('/campaigns/query', {}, call, (r) => ((r as { result?: unknown[] }).result ?? []))) as { id?: unknown; adamId?: unknown }[];
-  const apps = new Map(campaigns.filter((c) => c.adamId != null).map((c) => [String(c.id), String(c.adamId)]));
+  const campaigns = (await queryAll('/campaigns/query', {}, call, (r) => ((r as { result?: unknown[] }).result ?? []))) as Meta[];
+  const apps = campaignApps(campaigns);
 
   const out: MetricDay[] = [];
   for (let start = from; start <= to; start = addDays(start, MAX_DAYS)) {
@@ -117,7 +135,7 @@ export async function fetchAdsDays(cfg: AdsConfig, from: string, to: string, fet
     );
     const days = parseCampaignReport({ result: { rows } }, apps);
     // Rows that name no app would read as «no ads» while ads ran: say so instead.
-    if (rows.length > 0 && days.length === 0) throw new Error('Apple Ads: report rows matched no app (campaign without adamId)');
+    if (rows.length > 0 && days.length === 0) throw new Error('Apple Ads: report rows matched no app (campaign without promotedObjectId)');
     out.push(...days);
   }
   return out;
