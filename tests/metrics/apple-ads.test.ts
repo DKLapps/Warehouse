@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { adsConfig, fetchAdsDays, parseCampaignReport } from '@/lib/metrics/apple-ads';
+import { adsConfig, campaignApps, fetchAdsDays, parseCampaignReport } from '@/lib/metrics/apple-ads';
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/metrics/${name}`, import.meta.url), 'utf8')) as unknown;
 const CAMPAIGNS = fixture('ads-campaigns.json');
@@ -40,6 +40,13 @@ describe('parseCampaignReport: whose app', () => {
   it('takes the app from the report row when it carries one (a deleted campaign is not in the campaign list)', () => {
     const body = { result: { rows: [{ metadata: { id: 999, adamId: 6761530361 }, granularMetrics: [{ date: '2026-11-20', taps: 3 }] }] } };
     expect(parseCampaignReport(body, new Map()).find((r) => r.metric === 'ad_taps')).toMatchObject({ app: '6761530361', value: 3 });
+  });
+
+  it('reads the Platform API 1.0 shape: the app as promotedObjectId, the campaign as campaignId', () => {
+    const own = { result: { rows: [{ metadata: { campaignId: 5, promotedObjectType: 'APP', promotedObjectId: '6761530361' }, granularMetrics: [{ date: '2026-11-20', taps: 2 }] }] } };
+    expect(parseCampaignReport(own, new Map()).find((r) => r.metric === 'ad_taps')).toMatchObject({ app: '6761530361', value: 2 });
+    const viaList = { result: { rows: [{ metadata: { campaignId: 5 }, granularMetrics: [{ date: '2026-11-20', taps: 1 }] }] } };
+    expect(parseCampaignReport(viaList, campaignApps([{ id: 5, promotedObjectType: 'APP', promotedObjectId: '6761530361' }])).find((r) => r.metric === 'ad_taps')).toMatchObject({ app: '6761530361', value: 1 });
   });
 });
 
