@@ -32,7 +32,7 @@ interface Point {
   localSpend?: { amount?: string | number; currency?: string };
 }
 
-type Meta = { id?: unknown; campaignId?: unknown; adamId?: unknown; promotedObjectId?: unknown; app?: { adamId?: unknown } };
+type Meta = { id?: unknown; campaignId?: unknown; adamId?: unknown; promotedObjectType?: unknown; promotedObjectId?: unknown; app?: { adamId?: unknown } };
 
 /** The App Store id a campaign or report row names: Platform API 1.0 `promotedObjectId`, v5 `adamId`. */
 function appOf(m: Meta | undefined): string | null {
