@@ -6,6 +6,7 @@ size: s
 created: 2026-12-11
 updated: 2026-12-11
 branch: claude/webhook-wakes-db
+pr: 40
 ---
 # Вычисления Neon: пропущенные вебхуки не будят базу
 
