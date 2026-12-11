@@ -121,7 +121,8 @@ Settings → Environment Variables (Production), затем Redeploy. В чат 
 **RevenueCat** (пробные, оплаты, подписки, MRR, выручка):
 
 - `REVENUECAT_API_KEYS` — секретный ключ API **v2**: RevenueCat → проект → API keys → New secret
-  key, версия V2, права только «Charts & metrics: read». Ключ v2 выдаётся на один проект; если
+  key, версия V2, права на чтение «Charts & metrics» и «Project configuration» (без второго
+  RevenueCat отвечает 403 на список проектов). Ключ v2 выдаётся на один проект; если
   проектов несколько, ключи через запятую. Ключ v1 из секретов Tenra не подходит: графиков в v1 нет.
 
 **Продажи App Store** (новые и повторные загрузки по приложениям):
@@ -137,7 +138,8 @@ Settings → Environment Variables (Production), затем Redeploy. В чат 
 
 - `ADS_CLIENT_ID`, `ADS_TEAM_ID`, `ADS_KEY_ID`, `ADS_PRIVATE_KEY`, `ADS_ACCOUNT_ID` — те же
   значения, что в секретах Tenra для `ads.yml` (Apple Ads → Account Settings → API). Ключ — EC
-  P-256 в PEM.
+  P-256 в PEM: **закрытый** ключ (`-----BEGIN EC PRIVATE KEY-----` или `-----BEGIN PRIVATE KEY-----`),
+  а не открытый, который загружают в Apple Ads; иначе источник пишет «DECODER routines::unsupported».
 
 Приложение относится к проекту по ссылке на App Store в паспорте репозитория (`links.store` в
 `docs/project.md`); проект RevenueCat — по имени, другой выбирается в «Настройки» → «Метрики».
