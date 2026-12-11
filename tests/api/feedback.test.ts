@@ -30,6 +30,18 @@ describe('GET /api/feedback', () => {
     expect(body.projects).toEqual([expect.objectContaining({ name: 'Tenra', repos: ['o/tenra'] })]);
     expect(body.source).toMatchObject({ configured: true, lastOkAt: null, note: 'HTTP 403' });
   });
+
+  it('gives each app’s stars over all countries and per country', async () => {
+    const projectId = (await store.getRepo('o/tenra'))!.projectId;
+    await store.saveApps([{ id: '1', name: 'Tenra', bundleId: null, projectId }], NOW);
+    await store.saveRatings([{ app: '1', country: 'kz', average: 5, count: 3 }, { app: '1', country: 'us', average: 4, count: 1 }], ['kz', 'us'], '2026-11-25', NOW);
+    await store.touchSource('appstore_ratings', NOW, true);
+    const body = (await (await handleFeedback(owner())).json()) as FeedbackResponse;
+    expect(body.ratings).toEqual({
+      apps: [{ app: '1', name: 'Tenra', projectId, average: 4.75, count: 4, countries: [{ country: 'kz', average: 5, count: 3 }, { country: 'us', average: 4, count: 1 }] }],
+      readAt: NOW.toISOString(),
+    });
+  });
 });
 
 describe('POST /api/feedback/action', () => {

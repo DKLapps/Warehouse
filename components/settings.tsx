@@ -29,6 +29,7 @@ const SOURCES: Record<string, string> = {
   vercel_cron: 'Cron Vercel (сводка)',
   appstore_reviews: 'Отзывы App Store',
   appstore_releases: 'Выпуски App Store и TestFlight',
+  appstore_ratings: 'Оценки App Store',
 };
 
 const BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? '';
