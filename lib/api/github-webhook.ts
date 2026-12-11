@@ -6,16 +6,36 @@ export interface GithubWebhookDeps {
   store: Store;
   now: Date;
   secret: string;
+  /**
+   * Called once a delivery has reached the database. The heartbeat rides on this, not on every 200:
+   * the deliveries the service ignores (CI runs above all, a hundred an hour) must not wake Neon.
+   */
+  onStored?: () => void;
 }
 
 /**
  * The events the service reads: the repositories it is installed on, their names, pull requests
- * (what was merged, for releases and the week) and pushes (a push to the default branch marks the
- * docs for reading). Anything else is answered at once and never touches the database.
+ * (what was merged, for releases and the week) and pushes to the default branch (they mark the docs
+ * for reading). Anything else, pushes to other branches included, is answered at once and never
+ * touches the database.
  */
 const WANTED = new Set(['installation', 'installation_repositories', 'repository', 'pull_request', 'push']);
 
 const empty = (status: number) => new Response(null, { status });
+
+/**
+ * A push the service has nothing to do with: a tag, a deleted branch, or a branch other than the
+ * repository's default one. Read from the payload alone, so answering it costs no database wake.
+ * A payload without its default branch is let through: the store decides as before.
+ */
+function idlePush(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null) return false;
+  const p = payload as { ref?: unknown; deleted?: unknown; repository?: { default_branch?: unknown } | null };
+  if (typeof p.ref !== 'string') return false;
+  if (p.deleted === true || !p.ref.startsWith('refs/heads/')) return true;
+  const main = p.repository?.default_branch;
+  return typeof main === 'string' && p.ref !== `refs/heads/${main}`;
+}
 
 function signatureMatches(body: string, header: string | null, secret: string): boolean {
   if (!secret || !header?.startsWith('sha256=')) return false;
@@ -39,6 +59,7 @@ export async function handleGithubWebhook(req: Request, deps: GithubWebhookDeps)
   } catch {
     return empty(400);
   }
+  if (event === 'push' && idlePush(payload)) return empty(200);
 
   let recorded = false;
   try {
@@ -46,6 +67,7 @@ export async function handleGithubWebhook(req: Request, deps: GithubWebhookDeps)
     recorded = true;
     await applyGithubEvent(deps.store, event, payload);
     await deps.store.touchSource('github_webhook', deps.now, true);
+    deps.onStored?.();
   } catch (err) {
     // GitHub does not retry on its own, but a redelivery (by hand, or by the resync) carries the
     // same delivery id: it must be applied, not dropped as already seen.

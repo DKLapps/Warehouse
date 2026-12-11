@@ -4,7 +4,7 @@ import { handleGithubWebhook } from '@/lib/api/github-webhook';
 import type { PgStore } from '@/lib/store/pg';
 import { testStore } from '../helpers/db';
 import { NOW } from '../helpers/factories';
-import { pullRequestEvent } from '../fixtures/github';
+import { pullRequestEvent, pushEvent } from '../fixtures/github';
 
 const SECRET = 'whsec_test';
 const REPO = 'dkicekeeper/Platina';
@@ -48,6 +48,61 @@ describe('GitHub webhook', () => {
     const res = await handle(request({ repository: { full_name: REPO } }, { event }), { store: broken });
     expect(res.status).toBe(200);
     expect(await store.getSources()).toEqual([]);
+  });
+
+  it.each([
+    ['a branch other than the default one', pushEvent()],
+    ['a tag', pushEvent({ ref: 'refs/tags/v1.2' })],
+    ['a deleted branch', pushEvent({ ref: 'refs/heads/main', deleted: true })],
+  ])('answers a push to %s at once and never touches the database', async (_name, payload) => {
+    const broken = Object.create(store) as PgStore;
+    broken.recordEvent = async () => {
+      throw new Error('the database was touched');
+    };
+    let stored = 0;
+    const res = await handle(request(payload, { event: 'push' }), { store: broken, onStored: () => stored++ });
+    expect(res.status).toBe(200);
+    expect(stored).toBe(0);
+    expect(await store.getSources()).toEqual([]);
+  });
+
+  it('stores a push to the default branch and marks its docs for reading', async () => {
+    await store.ensureRepo(REPO, 'main', 'Platina');
+    await store.replaceRepoDocs(REPO, [], 'none', NOW);
+    let stored = 0;
+    const res = await handle(request(pushEvent({ ref: 'refs/heads/main' }), { event: 'push' }), { onStored: () => stored++ });
+    expect(res.status).toBe(200);
+    expect(stored).toBe(1);
+    expect((await store.listDocsState()).find((r) => r.repo === REPO)?.dirty).toBe(true);
+  });
+
+  it('lets a push through to the store when the payload does not name the default branch', async () => {
+    let stored = 0;
+    const payload = pushEvent({ repository: { id: 1001, full_name: REPO, name: 'Platina' } });
+    expect((await handle(request(payload, { event: 'push' }), { onStored: () => stored++ })).status).toBe(200);
+    expect(stored).toBe(1);
+  });
+
+  it('offers the heartbeat only after a delivery that reached the database', async () => {
+    let stored = 0;
+    const onStored = () => stored++;
+    await handle(request({ repository: { full_name: REPO } }, { event: 'workflow_job', delivery: 'd-a' }), { onStored });
+    expect(stored).toBe(0);
+    await handle(request(pullRequestEvent('opened'), { delivery: 'd-b' }), { onStored });
+    expect(stored).toBe(1);
+    // A repeated delivery is answered without applying it again, and without a second heartbeat.
+    await handle(request(pullRequestEvent('opened'), { delivery: 'd-b' }), { onStored });
+    expect(stored).toBe(1);
+  });
+
+  it('offers no heartbeat after a delivery that failed to store', async () => {
+    const broken = Object.create(store) as PgStore;
+    broken.upsertPr = async () => {
+      throw new Error('db down');
+    };
+    let stored = 0;
+    expect((await handle(request(pullRequestEvent('opened')), { store: broken, onStored: () => stored++ })).status).toBe(500);
+    expect(stored).toBe(0);
   });
 
   it.each([
