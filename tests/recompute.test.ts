@@ -3,7 +3,7 @@ import { recompute, type Notifier } from '@/lib/recompute';
 import { MessageGone } from '@/lib/telegram/client';
 import type { PgStore } from '@/lib/store/pg';
 import { testStore } from './helpers/db';
-import { NOW, job, minutesAgo, minutesFromNow, pr, run, session } from './helpers/factories';
+import { NOW, minutesAgo, minutesFromNow, pr } from './helpers/factories';
 
 const BASE = 'https://warehouse.example';
 
@@ -38,28 +38,53 @@ beforeEach(async () => {
   await store.patchSettings({ telegramChatId: '42', lastDigestAt: minutesAgo(240) });
 });
 
-const asking = (over = {}) =>
-  session({ projectId: null, state: 'needs_owner', stateText: 'смержить PR #3', reportedAt: minutesAgo(1), ...over });
+/**
+ * A request: Apple rejected version `version` of app `app`. Saved again with another version or
+ * state, it changes the item's text or takes its cause away.
+ */
+async function rejected(o: { app?: string; version?: string; state?: string; at?: Date } = {}) {
+  const app = o.app ?? '100';
+  const repo = await store.ensureRepo('o/r', 'main', 'R');
+  await store.saveApps([{ id: app, name: `App${app}`, bundleId: null, projectId: repo.projectId }], o.at ?? NOW);
+  const v = { app, platform: 'IOS', buildNumber: null, buildUploadedAt: null };
+  await store.saveAppReleases(
+    app,
+    [
+      { ...v, id: `${app}-v1`, version: '1.0', state: 'READY_FOR_SALE', createdAt: minutesAgo(60 * 24 * 30) },
+      { ...v, id: `${app}-v2`, version: o.version ?? '1.1', state: o.state ?? 'REJECTED', createdAt: minutesAgo(60) },
+    ],
+    [],
+    o.at ?? NOW,
+  );
+}
+
+/** A note: a new one-star review. */
+async function badReview(id = 'rv') {
+  await store.saveReviews(
+    [{ id, app: '1', projectId: null, rating: 1, title: 'хвост', body: '', nickname: null, territory: null, createdAt: minutesAgo(60), status: 'new' }],
+    NOW,
+  );
+}
 
 describe('recompute', () => {
-  it('a session asking for the owner becomes one item and one Telegram message', async () => {
-    const s = asking();
-    await store.upsertSession(s);
+  it('a request becomes one item and one Telegram message', async () => {
+    await rejected();
     const result = await go();
     expect(result).toEqual({ sent: 1, edited: 0, failed: 0 });
     expect(notifier.sent).toHaveLength(1);
     expect(notifier.sent[0]).toMatchObject({ chatId: '42' });
-    expect(notifier.sent[0]?.html).toContain('смержить PR #3');
+    expect(notifier.sent[0]?.html).toContain('Apple отклонил App100 1.1');
     const [item] = await store.loadItems();
-    expect(item).toMatchObject({ key: `session:${s.id}`, status: 'open', notifiedAt: NOW, telegramMessageId: 100 });
+    expect(item).toMatchObject({ key: 'release:100-v2:rejected', status: 'open', notifiedAt: NOW, telegramMessageId: 100 });
     expect(item?.notifiedText).toBe(notifier.sent[0]?.html);
   });
 
-  it('a PR nobody has touched for days becomes a note for the digest, not a message', async () => {
+  it('says nothing about sessions, pull requests or builds: Claude Duet follows those', async () => {
+    await store.ensureRepo('o/r', 'main', 'R');
     await store.upsertPr(pr({ number: 7, title: 'Забытый', checks: 'pending', mergeable: null, updatedAt: minutesAgo(5 * 1440) }));
+    await store.upsertPr(pr({ number: 3, title: 'Зелёный' }));
     expect(await go()).toEqual({ sent: 0, edited: 0, failed: 0 });
-    const [item] = await store.loadItems();
-    expect(item).toMatchObject({ key: 'watch:pr:o/r#7', kind: 'pr_stalled', level: 'note', status: 'open' });
+    expect(await store.loadItems()).toEqual([]);
   });
 
   it('a new one-star review is a note until the owner reads it', async () => {
@@ -95,14 +120,14 @@ describe('recompute', () => {
   });
 
   it('running again with nothing changed sends nothing', async () => {
-    await store.upsertSession(asking());
+    await rejected();
     await go();
     expect(await go(minutesFromNow(1))).toEqual({ sent: 0, edited: 0, failed: 0 });
     expect(notifier.sent).toHaveLength(1);
   });
 
   it('a Telegram failure leaves the item un-notified, and a later run sends it exactly once', async () => {
-    await store.upsertSession(asking());
+    await rejected();
     notifier.failing = true;
     expect(await go()).toEqual({ sent: 0, edited: 0, failed: 1 });
     expect((await store.loadItems())[0]?.notifiedAt).toBeNull();
@@ -114,7 +139,7 @@ describe('recompute', () => {
   });
 
   it('a message that was sent but could not be recorded is not sent again the next minute', async () => {
-    await store.upsertSession(asking());
+    await rejected();
     const broken = Object.create(store) as PgStore;
     let failures = 0;
     broken.markNotified = async () => {
@@ -131,8 +156,8 @@ describe('recompute', () => {
 
   it('when the digest cannot be sent, the requests in it still go out on their own', async () => {
     await store.patchSettings({ lastDigestAt: minutesAgo(30 * 60) });
-    await store.upsertSession(asking());
-    await store.upsertSession(session({ projectId: null, state: 'unknown', stateText: 'хвост', reportedAt: minutesAgo(3) }));
+    await rejected();
+    await badReview();
     const original = notifier.send.bind(notifier);
     notifier.send = async (chatId, html) => {
       if (html.includes('Заметки')) throw new Error('Telegram 400: message is too long');
@@ -141,15 +166,15 @@ describe('recompute', () => {
     const result = await go();
     expect(result).toMatchObject({ sent: 1, failed: 1 });
     expect(notifier.sent).toHaveLength(1);
-    expect(notifier.sent[0]?.html).toContain('смержить PR #3');
+    expect(notifier.sent[0]?.html).toContain('Apple отклонил App100 1.1');
     const items = await store.loadItems();
     expect(items.find((i) => i.level === 'request')?.notifiedAt).toEqual(NOW);
     expect(items.find((i) => i.level === 'note')?.notifiedAt).toBeNull();
   });
 
   it('one failing message does not stop the others', async () => {
-    await store.upsertSession(asking());
-    await store.upsertSession(asking({ stateText: 'проверить сборку 78' }));
+    await rejected();
+    await rejected({ app: '200' });
     let calls = 0;
     const original = notifier.send.bind(notifier);
     notifier.send = async (chatId, html) => {
@@ -160,7 +185,7 @@ describe('recompute', () => {
   });
 
   it('an item claimed by another worker is not sent a second time', async () => {
-    await store.upsertSession(asking());
+    await rejected();
     await go();
     const [item] = await store.loadItems();
     // Simulate a sibling that took the claim but has not recorded the send yet.
@@ -171,63 +196,46 @@ describe('recompute', () => {
   });
 
   it('when the cause goes away the item is resolved and nothing is sent', async () => {
-    const s = asking();
-    await store.upsertSession(s);
+    await rejected();
     await go();
-    await store.upsertSession({ id: s.id, state: 'done', stateText: 'смержено', reportedAt: NOW });
+    await rejected({ state: 'WAITING_FOR_REVIEW', at: minutesFromNow(1) });
     await go(minutesFromNow(1));
     expect(await store.loadItems()).toEqual([]);
     expect(notifier.sent).toHaveLength(1);
   });
 
   it('a changed text edits the message that was sent', async () => {
-    const s = asking();
-    await store.upsertSession(s);
+    await rejected();
     await go();
-    await store.upsertSession({ id: s.id, stateText: 'смержить PR #4', reportedAt: NOW });
+    await rejected({ version: '1.2' });
     expect(await go(minutesFromNow(1))).toEqual({ sent: 0, edited: 1, failed: 0 });
-    expect(notifier.edits).toEqual([{ messageId: 100, html: expect.stringContaining('смержить PR #4') }]);
+    expect(notifier.edits).toEqual([{ messageId: 100, html: expect.stringContaining('App100 1.2') }]);
     expect(await go(minutesFromNow(2))).toMatchObject({ edited: 0 });
   });
 
   it('a message the owner deleted is let go after one try, not edited again every minute', async () => {
-    const s = asking();
-    await store.upsertSession(s);
+    await rejected();
     await go();
     notifier.gone = true;
-    await store.upsertSession({ id: s.id, stateText: 'смержить PR #4', reportedAt: NOW });
+    await rejected({ version: '1.2' });
     expect(await go(minutesFromNow(1))).toEqual({ sent: 0, edited: 0, failed: 0 });
-    await store.upsertSession({ id: s.id, stateText: 'смержить PR #5', reportedAt: NOW });
+    await rejected({ version: '1.3' });
     await go(minutesFromNow(2));
     await go(minutesFromNow(3));
     expect(notifier.editTries).toBe(1);
     expect(notifier.sent).toHaveLength(1);
   });
 
-  it('a dismissed item stays quiet until the session says something new', async () => {
-    const s = asking();
-    await store.upsertSession(s);
+  it('a dismissed item stays quiet until its text changes', async () => {
+    await rejected();
     await go();
     const [item] = await store.loadItems();
     await store.patchItem(item?.id as string, { status: 'dismissed', dismissedText: item?.text });
     await go(minutesFromNow(1));
     expect(notifier.sent).toHaveLength(1);
-    await store.upsertSession({ id: s.id, stateText: 'а теперь проверить на телефоне', reportedAt: NOW });
+    await rejected({ version: '1.2' });
     await go(minutesFromNow(2));
     expect(notifier.sent).toHaveLength(2);
-  });
-
-  it('a green PR waits 5 minutes before it reaches Telegram, and never does if it gets merged first', async () => {
-    await store.ensureRepo('o/r', 'main', 'R');
-    const p = pr({ number: 3, title: 'InfoTip' });
-    await store.upsertPr(p);
-    await go();
-    expect(notifier.sent).toHaveLength(0);
-    expect((await store.loadItems())[0]).toMatchObject({ kind: 'pr_ready', notifiedAt: null });
-    await store.upsertPr({ ...p, state: 'merged' });
-    await go(minutesFromNow(6));
-    expect(notifier.sent).toHaveLength(0);
-    expect(await store.loadItems()).toEqual([]);
   });
 
   it('the morning digest is recorded even when there is nothing to send', async () => {
@@ -239,9 +247,9 @@ describe('recompute', () => {
 
   it('a digest carries the notes and marks them notified without a message of their own', async () => {
     await store.patchSettings({ lastDigestAt: minutesAgo(30 * 60) });
-    await store.upsertSession(session({ projectId: null, state: 'unknown', stateText: 'хвост', reportedAt: minutesAgo(3) }));
+    await badReview();
     expect(await go()).toMatchObject({ sent: 1 });
-    expect(notifier.sent[0]?.html).toContain('без статуса: хвост');
+    expect(notifier.sent[0]?.html).toContain('отзыв 1★: хвост');
     expect((await store.loadItems())[0]).toMatchObject({ notifiedAt: NOW, telegramMessageId: null });
     expect((await store.getSettings()).lastDigestAt).toEqual(NOW);
   });
@@ -249,7 +257,7 @@ describe('recompute', () => {
   it('a failed digest is not recorded as done', async () => {
     const before = minutesAgo(30 * 60);
     await store.patchSettings({ lastDigestAt: before });
-    await store.upsertSession(session({ projectId: null, state: 'unknown', stateText: 'хвост', reportedAt: minutesAgo(3) }));
+    await badReview();
     notifier.failing = true;
     await go();
     expect((await store.getSettings()).lastDigestAt).toEqual(before);
@@ -257,7 +265,7 @@ describe('recompute', () => {
 
   it('without a bound chat it still keeps the items current', async () => {
     await store.patchSettings({ telegramChatId: null });
-    await store.upsertSession(asking());
+    await rejected();
     expect(await go()).toEqual({ sent: 0, edited: 0, failed: 0 });
     expect(await store.loadItems()).toHaveLength(1);
   });
@@ -272,27 +280,6 @@ describe('recompute', () => {
     await store.patchSettings({ lastDigestAt: minutesAgo(30 * 60), metricsInDigest: false });
     await go();
     expect(notifier.sent).toHaveLength(0);
-  });
-
-  it('the morning digest carries the manager: what it launched and what it proposes', async () => {
-    await store.patchSettings({ lastDigestAt: minutesAgo(30 * 60) });
-    await store.ensureRepo('dkicekeeper/Dalada', 'main', 'Dalada');
-    await store.replaceRepoDocs(
-      'dkicekeeper/Dalada',
-      [{ repo: 'dkicekeeper/Dalada', path: 'docs/backlog/2026-11-26-paths.md', kind: 'task', id: '2026-11-26-paths', title: 'Пути', status: 'ready', fields: { status: 'ready', priority: 2, size: 's' }, body: '', blobSha: 'a' }],
-      't1',
-      NOW,
-    );
-    expect(await go()).toMatchObject({ sent: 1 });
-    expect(notifier.sent[0]?.html).toContain('<b>Менеджер</b>');
-    expect(notifier.sent[0]?.html).toContain('Предлагает: Dalada — Пути');
-  });
-
-  it('a launch that failed is a note', async () => {
-    const [l] = await store.claimLaunches([], [{ repo: 'o/r', taskId: '2026-11-26-x', title: 'Икс', projectId: null }], minutesAgo(10));
-    await store.markFailed(l!.id, 'create_session: denied', minutesAgo(9));
-    await go();
-    expect((await store.loadItems()).find((i) => i.kind === 'manager_failed')?.text).toContain('Икс');
   });
 
   it('two recomputes at once send the morning digest once, even when it carries only numbers', async () => {
@@ -348,15 +335,5 @@ describe('recompute', () => {
     expect(notifier.sent[0]?.html).toContain('Смержено PR: 1');
     expect((await store.getSettings()).lastWeeklyAt).toEqual(later);
     expect(await go(new Date(later.getTime() + 60_000))).toMatchObject({ sent: 0 });
-  });
-
-  it('learns the number of mac jobs that run while one waits', async () => {
-    const live = { conclusion: null, completedAt: null };
-    const r = run({ status: 'in_progress', ...live });
-    await store.upsertRun(r);
-    for (let i = 0; i < 3; i++) await store.upsertJob(job({ runId: r.id, status: 'in_progress', ...live }));
-    await store.upsertJob(job({ runId: r.id, status: 'queued', startedAt: null, ...live }));
-    await go();
-    expect((await store.getSettings()).observedMacosLimit).toBe(3);
   });
 });

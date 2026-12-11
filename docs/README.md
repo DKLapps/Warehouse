@@ -8,8 +8,7 @@
 |---|---|
 | [project.md](project.md) | Паспорт проекта |
 | [roadmap.md](roadmap.md) | Подсистемы сервиса и их порядок |
-| [setup.md](setup.md) | Развёртывание: Vercel, Neon, приложение GitHub, Telegram, хук сессий, тик |
-| [manager.md](manager.md) | Менеджер: что он берёт, запуск в два касания, почему не сам |
+| [setup.md](setup.md) | Развёртывание: Vercel, Neon, приложение GitHub, Telegram, тик |
 | [backlog/](backlog/) | Открытые задачи |
 | [plans/](plans/) | Дизайн-документы и планы в работе |
 | [decisions/](decisions/) | Действующие решения владельца |

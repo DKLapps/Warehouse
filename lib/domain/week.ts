@@ -103,7 +103,7 @@ export function weeklyReport(input: WeekInput, now: Date): WeekReport {
 
   const open = input.items.filter((i) => i.status === 'open');
   const stalled = open
-    .filter((i) => i.kind === 'task_stalled' || i.kind === 'pr_stalled')
+    .filter((i) => i.kind === 'task_stalled')
     .sort((a, b) => a.since.getTime() - b.since.getTime())
     .map((i) => ({ project: projectName(i.projectId), text: i.text, days: wholeDays(i.since, now) }));
 
@@ -114,7 +114,7 @@ export function weeklyReport(input: WeekInput, now: Date): WeekReport {
         project: projectName(i.projectId),
         text: i.text,
         days: wholeDays(i.since, now),
-        url: i.pr ? `https://github.com/${i.pr.repo}/pull/${i.pr.number}` : i.sessionId?.startsWith('session_') ? `https://claude.ai/code/${i.sessionId}` : null,
+        url: i.pr ? `https://github.com/${i.pr.repo}/pull/${i.pr.number}` : null,
       })),
     ...input.ownerTasks
       .filter((t) => t.needsOwner)

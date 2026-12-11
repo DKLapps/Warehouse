@@ -1,12 +1,13 @@
 name: Tick
 
-# The service's heartbeat: every five minutes it is asked to recompute what waits for the owner,
-# send what is due to Telegram, and re-read GitHub about every quarter of an hour.
+# The service's clock: once an hour it is asked to recompute the owner's signals,
+# send what is due to Telegram, and re-read GitHub. Hourly, not more often: every call wakes the
+# database, and it sleeps (and costs nothing) after five idle minutes.
 # (Vercel's own schedule cannot run more often than daily on the free plan.)
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "7 * * * *"
   workflow_dispatch:
 
 permissions: {}

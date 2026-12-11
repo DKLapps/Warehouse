@@ -1,26 +1,16 @@
-import type { Launch } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
 import type { ClosedTask } from '@/lib/domain/week';
 import type { Review, ReviewStatus } from '@/lib/domain/feedback';
 import type { AppBuild, AppRecord, AppVersion } from '@/lib/domain/releases';
 import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
-
-export interface LaunchTask {
-  repo: string;
-  taskId: string;
-  title: string;
-  projectId: string | null;
-}
 import type { DesiredItem } from '@/lib/domain/attention';
 import type { ItemChanges, ItemPatch, StoredItem } from '@/lib/domain/items';
 import type { ProjectDoc } from '@/lib/domain/docs';
-import type { Job, Project, PullRequest, Repo, Run, Session, Settings, Snapshot } from '@/lib/domain/types';
+import type { Project, PullRequest, Repo, Settings, Snapshot } from '@/lib/domain/types';
 
 export type SourceName =
   | 'github_webhook'
   | 'github_resync'
-  | 'session_hook'
-  | 'reconcile'
   | 'heartbeat'
   | 'docs_sync'
   | 'vercel_cron'
@@ -28,8 +18,6 @@ export type SourceName =
   | 'appstore_reviews'
   | 'appstore_releases'
   | MetricSource;
-
-export type PrPatch = Partial<Pick<PullRequest, 'checks' | 'headSha' | 'mergeable' | 'sessionId'>>;
 
 export interface SourceHealth {
   source: SourceName;
@@ -48,28 +36,17 @@ export interface DocsState {
   standard: RepoStandard | null;
 }
 
-export type SessionPatch = Partial<Omit<Session, 'id'>> & { id: string };
-
 /** Everything the service keeps. One implementation (Postgres); tests run it on PGlite. */
 export interface Store {
-  /** What the rules and the board need: open PRs, live and recent runs, live jobs, current sessions. */
-  loadSnapshot(now: Date): Promise<Snapshot>;
-  /** Finished jobs of the last 14 days, for duration estimates. */
-  /** The finished macOS jobs of the last 14 days (`isMacJob`): all the queue and the charts use. */
-  loadJobHistory(now: Date): Promise<Job[]>;
+  /** The projects, their repositories and the open PRs. */
+  loadSnapshot(): Promise<Snapshot>;
   /** Every item that is not resolved. */
   loadItems(): Promise<StoredItem[]>;
   getItem(id: string): Promise<StoredItem | null>;
   getSettings(): Promise<Settings>;
   getSources(): Promise<SourceHealth[]>;
   getPr(repo: string, number: number): Promise<PullRequest | null>;
-  getRun(id: number): Promise<Run | null>;
-  getJob(id: number): Promise<Job | null>;
-  getSession(id: string): Promise<Session | null>;
   getRepo(fullName: string): Promise<Repo | null>;
-  findOpenPr(repo: string, branch: string): Promise<PullRequest | null>;
-  listOpenPrsByHead(repo: string, headSha: string): Promise<PullRequest[]>;
-  listRunsByHead(repo: string, headSha: string): Promise<Run[]>;
 
   applyItemChanges(changes: ItemChanges, now: Date): Promise<void>;
   patchItem(id: string, patch: ItemPatch): Promise<void>;
@@ -93,40 +70,7 @@ export interface Store {
    * False when another worker took it first.
    */
   claimDigest(prev: Date | null, now: Date): Promise<boolean>;
-  /** Launches created since `since`, and the live ones (approved, claimed, started) of any age. */
-  listLaunches(since: Date): Promise<Launch[]>;
-  approveLaunch(t: LaunchTask, now: Date): Promise<'ok' | 'taken'>;
-  dismissLaunch(t: LaunchTask, now: Date): Promise<void>;
-  /**
-   * The owner started the task from the page: its approved launch, or a new one, becomes started with
-   * no session. 'taken' when another live launch holds the task.
-   */
-  startByOwner(t: LaunchTask, now: Date): Promise<'ok' | 'taken'>;
-  releaseLaunch(id: string, now: Date): Promise<boolean>;
-  /**
-   * Takes launches for the executor, atomically: approved ones by id become claimed, and new claimed
-   * ones are made for `fresh` tasks. A task already live is not taken twice; a claim left without a
-   * session for an hour is marked failed and gives way. Returns what was taken.
-   */
-  claimLaunches(ids: string[], fresh: LaunchTask[], now: Date): Promise<Launch[]>;
-  markStarted(id: string, sessionId: string, now: Date): Promise<boolean>;
-  markFailed(id: string, error: string, now: Date): Promise<boolean>;
-
-  upsertSession(session: SessionPatch): Promise<void>;
-  /**
-   * Sessions without a project that a pull request names (through its commit trailers) take that
-   * pull request's project, repository and branch.
-   */
-  adoptSessionsFromPrs(): Promise<void>;
   upsertPr(pr: PullRequest): Promise<void>;
-  /**
-   * Changes only the given fields of a stored PR. Writers that know one part of a PR (its checks,
-   * a new head after a push, the session from a commit trailer) use this, so two of them at once
-   * never overwrite each other's fields with a stale copy.
-   */
-  patchPr(repo: string, number: number, patch: PrPatch): Promise<void>;
-  /** «Can merge» of every open PR of the repository becomes unknown: its default branch moved. */
-  forgetMergeable(repo: string): Promise<void>;
   /** The stored repository with this GitHub id, under whatever name it was stored. */
   getRepoByGithubId(githubId: number): Promise<Repo | null>;
   setRepoGithubId(fullName: string, githubId: number): Promise<void>;
@@ -135,8 +79,6 @@ export interface Store {
    * and the repository keeps its project.
    */
   renameRepo(from: string, to: string): Promise<void>;
-  upsertRun(run: Run): Promise<void>;
-  upsertJob(job: Job): Promise<void>;
   /** Registers a repository; a repository nobody has seen gets a project named `projectName`. */
   ensureRepo(fullName: string, defaultBranch: string, projectName: string): Promise<Repo>;
   renameProject(id: string, name: string): Promise<void>;

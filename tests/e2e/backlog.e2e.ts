@@ -30,18 +30,6 @@ const DOCS: ProjectDoc[] = [
   doc('dkicekeeper/Tenra', 'task', '2026-11-26-assistant-performance', 'Assistant performance', 'in-progress', { priority: 2, branch: 'claude/assistant-performance-with-a-long-branch-name-x7', pr: 170 }, 'Full-resolution photo decode on the main thread.'),
 ];
 const VIEW = buildBacklogView(projects, repos, DOCS, new Date());
-const cloudkit = VIEW.projects[0]!.tasks.find((t) => t.id === '2026-11-26-cloudkit-production')!;
-const MANAGER = {
-  mode: 'propose',
-  limits: { daily: 2, concurrent: 2 },
-  running: [
-    { id: 'l1', repo: 'dkicekeeper/Tenra', taskId: '2026-11-25-x', title: 'Перенести планы в docs/plans', status: 'started', startedAt: new Date(Date.now() - 50 * 60_000).toISOString(), claimedAt: null, sessionId: 'session_01Abc' },
-  ],
-  held: [{ id: 'l0', repo: 'dkicekeeper/Platina', taskId: '2026-11-20-y', title: 'Обновить страницу стора', status: 'started', startedAt: new Date(Date.now() - 26 * 3600_000).toISOString(), claimedAt: null, sessionId: 'session_02Xyz' }],
-  proposals: [{ task: cloudkit, approved: false, launchId: null }],
-  skipped: [{ task: { ...cloudkit, id: '2026-11-26-other', title: 'Другая' }, reason: 'ждёт очередь macOS' }],
-  startedToday: 1,
-};
 const KEPT: RepoStandard = {
   checkedAt: new Date().toISOString(),
   workflow: 'current',
@@ -55,7 +43,7 @@ const STANDARD = standardSummary(projects, repos, [
   { repo: 'dkicekeeper/Platina', standard: KEPT },
   { repo: 'dkicekeeper/Tenra', standard: { ...KEPT, block: 'missing', lastAudit: null } },
 ], VIEW, 'dkicekeeper/Warehouse');
-const BACKLOG = { ...VIEW, syncedAt: new Date(Date.now() - 3 * 60_000).toISOString(), manager: MANAGER };
+const BACKLOG = { ...VIEW, syncedAt: new Date(Date.now() - 3 * 60_000).toISOString() };
 
 let browser: Browser;
 let context: BrowserContext | undefined;
@@ -188,8 +176,8 @@ describe('the overview and projects with backlog data', () => {
     await page.getByTestId('owner-task').first().waitFor();
     expect(await page.getByTestId('owner-task').count()).toBe(2);
     expect(await page.getByTestId('attention-row').count()).toBe(4);
-    await page.getByRole('tab', { name: /Задачи/ }).click();
-    expect(await page.getByTestId('attention-row').count()).toBe(0);
+    await page.getByRole('tab', { name: /Задачи и стандарт/ }).click();
+    expect(await page.getByTestId('attention-row').count()).toBe(1);
     expect(await page.getByTestId('owner-task').count()).toBe(2);
     expect(await noSidewaysScroll(page)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/board-with-backlog.png`, fullPage: true });
@@ -213,7 +201,7 @@ describe('the overview and projects with backlog data', () => {
     expect(new URL(page.url()).pathname).toBe('/projects/p-platina');
   });
 
-  it('a project page holds its passport, what waits there, its tasks and its sessions', async () => {
+  it('a project page holds its passport, what waits there, its releases and its tasks', async () => {
     const page = await signedIn({ width: 1280, height: 900, scale: SHOTS ? 2 : 1 });
     await page.goto(`${BASE}/projects/p-platina`);
     await page.getByTestId('passport').waitFor();
@@ -222,7 +210,7 @@ describe('the overview and projects with backlog data', () => {
     // Only Platina's items, without the project chip on each.
     expect(await page.getByTestId('attention-row').count()).toBe(1);
     expect(await page.getByTestId('owner-task').count()).toBe(1);
-    expect(await page.getByRole('heading', { name: 'Сессии, PR и сборки' }).isVisible()).toBe(true);
+    expect(await page.getByRole('heading', { name: /Сессии/ }).count()).toBe(0);
     expect(await page.getByRole('heading', { name: 'Решения' }).isVisible()).toBe(true);
     const release = await page.getByTestId('release-app').innerText();
     expect(release).toContain('App Store: ещё не вышло');
@@ -294,56 +282,12 @@ describe('the overview and projects with backlog data', () => {
 });
 
 describe('the manager', () => {
-  const launched = async (page: Page, posts: unknown[]) => {
-    await context!.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
-    await page.route('**/api/manager/action', (route) => {
-      posts.push(JSON.parse(route.request().postData() ?? 'null'));
-      return route.fulfill({ json: { prompt: 'с сервера' } });
-    });
-  };
-
-  it('shows what runs and what it proposes; «Запустить» copies the task and opens Claude Desktop with it', async () => {
-    const page = await signedIn({ width: 390, height: 844, scale: SHOTS ? 2 : 1 });
-    const posts: unknown[] = [];
-    await recordLinks(page);
-    await launched(page, posts);
-    await page.goto(`${BASE}/backlog`);
-    await page.getByTestId('manager').waitFor();
-    expect(await page.getByTestId('manager-mode').textContent()).toContain('предлагает');
-    expect(await page.getByTestId('manager-running').textContent()).toContain('Перенести планы в docs/plans');
-    expect(await page.getByTestId('manager-proposal').textContent()).toContain('Выкатить схему CloudKit');
-    expect(await page.getByTestId('manager-held').textContent()).toContain('ждёт вас');
-    expect(await noSidewaysScroll(page)).toBe(true);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/backlog-manager.png`, fullPage: true });
-    await page.getByRole('button', { name: 'Запустить' }).click();
-    await expect.poll(() => posts).toEqual([{ action: 'launch', repo: 'dkicekeeper/Platina', taskId: '2026-11-26-cloudkit-production' }]);
-    const links = await opened(page);
-    expect(links).toHaveLength(1);
-    expect(links[0]).toMatch(/^claude:\/\/code\/new\?q=/);
-    expect(decodeURIComponent(links[0]!.split('q=')[1]!)).toContain('docs/backlog/2026-11-26-cloudkit-production.md');
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('docs/backlog/2026-11-26-cloudkit-production.md');
-    // The app did not take the page away: the web is offered, with the task in the clipboard.
-    const web = page.getByRole('link', { name: 'Открыть Claude в браузере' });
-    await web.waitFor({ timeout: 5000 });
-    expect(await web.getAttribute('href')).toBe('https://claude.ai/code');
-  });
-
-  it('on a phone «Запустить» opens Claude on the web', async () => {
-    const page = await signedIn({ width: 390, height: 844, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
-    const posts: unknown[] = [];
-    await recordLinks(page);
-    await launched(page, posts);
-    await page.goto(`${BASE}/backlog`);
-    await page.getByRole('button', { name: 'Запустить' }).click();
-    await expect.poll(() => posts).toHaveLength(1);
-    expect(await opened(page)).toEqual(['https://claude.ai/code']);
-    await page.getByText('Задание скопировано').waitFor();
-  });
-
-  it('is not shown on a single project', async () => {
+  it('is gone: the backlog page proposes and launches nothing', async () => {
     const page = await signedIn({ width: 1280, height: 900 });
-    await page.goto(`${BASE}/backlog?project=p-tenra`);
-    await page.getByRole('heading', { name: 'Задачи', exact: true }).waitFor();
+    await page.goto(`${BASE}/backlog`);
+    await page.getByRole('heading', { name: 'Задачи и планы' }).waitFor();
+    await expect.poll(() => page.getByTestId('task-row').count()).toBe(5);
     expect(await page.getByTestId('manager').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Запустить' }).count()).toBe(0);
   });
 });

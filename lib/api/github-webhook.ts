@@ -6,11 +6,14 @@ export interface GithubWebhookDeps {
   store: Store;
   now: Date;
   secret: string;
-  /** Runs after the event is stored; its failure must not fail the delivery. */
-  afterIngest: () => Promise<unknown>;
-  /** Fetches what pull request events leave out (mergeable, the session in the commit trailers). */
-  enrichPr: (repo: string, number: number) => Promise<unknown>;
 }
+
+/**
+ * The events the service reads: the repositories it is installed on, their names, pull requests
+ * (what was merged, for releases and the week) and pushes (a push to the default branch marks the
+ * docs for reading). Anything else is answered at once and never touches the database.
+ */
+const WANTED = new Set(['installation', 'installation_repositories', 'repository', 'pull_request', 'push']);
 
 const empty = (status: number) => new Response(null, { status });
 
@@ -28,6 +31,7 @@ export async function handleGithubWebhook(req: Request, deps: GithubWebhookDeps)
   const event = req.headers.get('x-github-event');
   const delivery = req.headers.get('x-github-delivery');
   if (!event || !delivery) return empty(400);
+  if (!WANTED.has(event)) return empty(200);
 
   let payload: unknown;
   try {
@@ -40,7 +44,7 @@ export async function handleGithubWebhook(req: Request, deps: GithubWebhookDeps)
   try {
     if ((await deps.store.recordEvent('github_webhook', delivery, payload, deps.now)) === 'duplicate') return empty(200);
     recorded = true;
-    await applyGithubEvent(deps.store, event, payload, deps.now);
+    await applyGithubEvent(deps.store, event, payload);
     await deps.store.touchSource('github_webhook', deps.now, true);
   } catch (err) {
     // GitHub does not retry on its own, but a redelivery (by hand, or by the resync) carries the
@@ -52,13 +56,5 @@ export async function handleGithubWebhook(req: Request, deps: GithubWebhookDeps)
     return empty(500);
   }
 
-  // Best effort from here on: the event is stored, and the minute tick repeats both steps.
-  if (event === 'pull_request') {
-    const p = payload as { repository?: { full_name?: unknown }; pull_request?: { number?: unknown } };
-    const repo = p.repository?.full_name;
-    const number = p.pull_request?.number;
-    if (typeof repo === 'string' && typeof number === 'number') await deps.enrichPr(repo, number).catch(() => {});
-  }
-  await deps.afterIngest().catch(() => {});
   return empty(200);
 }

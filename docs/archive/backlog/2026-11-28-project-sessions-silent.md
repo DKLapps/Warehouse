@@ -1,12 +1,10 @@
 ---
-status: blocked
+status: dropped
 type: bug
 priority: 1
 size: m
 created: 2026-11-28
-updated: 2026-11-28
-branch: claude/wizardly-ptolemy-l81oa3
-needs-owner: "настроить окружение Tenra (задача 2026-11-26-tenra-report-token), затем начать по сессии в проектах"
+updated: 2026-12-11
 ---
 # Сессии проектов не отчитываются в Warehouse
 
@@ -31,3 +29,6 @@ needs-owner: "настроить окружение Tenra (задача 2026-11-
 (проверено). Осталось окружение Tenra (`2026-11-26-tenra-report-token`): ограниченная сеть, нет
 токена, нет скрипта. Сессии, чей контейнер собран раньше скрипта, отчитываются только после
 перезапуска контейнера.
+
+Отменена 2026-12-11: учёт сессий и запросов ведёт Claude Duet, Warehouse его больше не делает
+(decisions/2026-12-11-product-focus.md).

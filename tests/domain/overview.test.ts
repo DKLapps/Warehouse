@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskRow } from '@/lib/domain/backlog';
-import { buildInbox, kpis, projectCards, relatedOf, type BoardResponse } from '@/lib/domain/overview';
+import type { StandardReport } from '@/lib/domain/standard';
+import { buildInbox, kpis, projectCards, type BoardResponse } from '@/lib/domain/overview';
 import { BOARD } from '../e2e/fixture';
 
 const NOW = new Date('2026-11-26T12:00:00Z');
@@ -25,6 +26,8 @@ const task = (over: Partial<TaskRow> = {}): TaskRow => ({
   ...over,
 });
 
+const report = (state: StandardReport['state'], issues = 0) => ({ state, issues, checks: [], deviations: [], checkedAt: NOW.toISOString() }) as StandardReport;
+
 const board: BoardResponse = {
   ...BOARD,
   backlog: {
@@ -34,40 +37,41 @@ const board: BoardResponse = {
       'p-tenra': { stage: 'live', open: 4, needsOwner: 0, inProgress: 1, ready: 1, ideas: 2 },
     },
   },
+  standard: { byProject: { 'p-dalada': report('issues', 2), 'p-tenra': report('ok'), 'p-platina': report('unknown') }, lastAudit: null },
 };
 
 describe('the inbox', () => {
   it('puts requests first, then the owner’s tasks, then the notes', () => {
     const rows = buildInbox(board, NOW);
-    expect(rows.map((r) => r.level)).toEqual(['request', 'request', 'request', 'task', 'note']);
+    expect(rows.map((r) => r.level)).toEqual(['request', 'request', 'task', 'note', 'note']);
   });
 
-  it('files sessions, PRs and tasks under their tabs', () => {
+  it('files releases and reviews apart from tasks and the standard', () => {
     const rows = buildInbox(board, NOW);
     expect(rows.map((r) => [r.key, r.tab])).toEqual([
-      ['item:i1', 'prs'],
-      ['item:i2', 'sessions'],
-      ['item:i3', 'sessions'],
+      ['item:i1', 'product'],
+      ['item:i2', 'product'],
       ['task:dkicekeeper/Dalada/2026-11-20-store', 'tasks'],
-      ['item:i4', 'sessions'],
+      ['item:i3', 'product'],
+      ['item:i4', 'tasks'],
     ]);
   });
 
   it('says what a task needs from the owner and how old it is', () => {
-    const row = buildInbox(board, NOW).find((r) => r.tab === 'tasks');
+    const row = buildInbox(board, NOW).find((r) => r.level === 'task');
     // A task knows only the day it was updated: its age is in whole days, not minutes.
     expect(row).toMatchObject({ project: 'Dalada', sub: 'Нужно от вас: снять экран карты на телефоне', kind: 'задача', ageMin: null, ageDays: 1 });
   });
 
   it('a task updated today is zero days old, and one without a readable date has no age', () => {
     const today = buildInbox({ ...board, backlog: { ownerTasks: [task({ updated: '2026-11-26' })], byProject: {} } }, NOW);
-    expect(today.find((r) => r.tab === 'tasks')?.ageDays).toBe(0);
+    expect(today.find((r) => r.level === 'task')?.ageDays).toBe(0);
     const rows = buildInbox({ ...board, backlog: { ownerTasks: [task({ updated: 'вчера' })], byProject: {} } }, NOW);
-    expect(rows.find((r) => r.tab === 'tasks')?.ageDays).toBeNull();
+    expect(rows.find((r) => r.level === 'task')?.ageDays).toBeNull();
   });
 
-  it('a service item carries minutes, not days', () => {
-    expect(buildInbox(board, NOW)[0]).toMatchObject({ ageMin: 540, ageDays: null });
+  it('a service item carries minutes, not days, and its kind in words', () => {
+    expect(buildInbox(board, NOW)[0]).toMatchObject({ ageMin: 540, ageDays: null, kind: 'отклонено Apple' });
   });
 
   it('works without the backlog part', () => {
@@ -76,54 +80,31 @@ describe('the inbox', () => {
 });
 
 describe('the numbers at the top', () => {
-  it('count what waits, what works and what is open', () => {
+  it('count what needs the owner, what is open and who keeps to the standard', () => {
     expect(kpis(board)).toEqual({
-      requests: 3,
+      requests: 2,
       ownerTasks: 1,
-      sessionsWorking: 1,
-      sessionsSilent: 1,
-      queueRunning: 2,
-      queueWaiting: 3,
-      freeSlotInMin: 62,
       openTasks: 16,
       inProgress: 3,
       ready: 4,
+      standardChecked: 2,
+      standardOk: 1,
     });
   });
 });
 
 describe('project cards', () => {
-  it('carry the stage, the task bar and the activity of each project', () => {
+  it('carry the stage, the task bar, the standard and the apps of each project', () => {
     const cards = projectCards(board);
-    expect(cards.map((c) => c.name)).toEqual(['Platina', 'Tenra', 'Dalada', 'Без проекта']);
-    expect(cards[0]).toMatchObject({ requests: 1, broken: false, sessions: 1, prs: 1, lastActivityMin: 70, segments: null });
+    expect(cards.map((c) => c.name)).toEqual(['Platina', 'Tenra', 'Dalada']);
+    expect(cards[0]).toMatchObject({ requests: 1, segments: null, standard: { state: 'unknown', issues: 0 } });
+    expect(cards[0]!.releases).toHaveLength(1);
+    expect(cards[1]).toMatchObject({ requests: 1, standard: { state: 'ok', issues: 0 }, releases: [] });
     expect(cards[2]).toMatchObject({
       stage: 'live',
       openTasks: 12,
       segments: { needsOwner: 1, inProgress: 2, ready: 3, ideas: 5, other: 1 },
-      lastActivityMin: null,
+      standard: { state: 'issues', issues: 2 },
     });
-    expect(cards[1]).toMatchObject({ sessions: 3, sessionsWorking: 1, prs: 2, lastActivityMin: 18 });
-  });
-
-  it('flag a project whose CI is red', () => {
-    const red: BoardResponse = {
-      ...board,
-      attention: [{ ...board.attention[0]!, kind: 'ci_failed', project: 'Tenra' }],
-    };
-    expect(projectCards(red).find((c) => c.name === 'Tenra')?.broken).toBe(true);
-  });
-});
-
-describe('what an item points at', () => {
-  it('finds the PR and the session by their addresses', () => {
-    const { session, pr } = relatedOf(board, board.attention[0]!);
-    expect(pr?.number).toBe(3);
-    expect(session?.id).toBe('session_a');
-  });
-
-  it('finds nothing for an item without links', () => {
-    const { session, pr } = relatedOf(board, { ...board.attention[0]!, sessionUrl: null, prUrl: null });
-    expect([session, pr]).toEqual([null, null]);
   });
 });

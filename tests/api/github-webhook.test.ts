@@ -10,12 +10,8 @@ const SECRET = 'whsec_test';
 const REPO = 'dkicekeeper/Platina';
 
 let store: PgStore;
-let after: number;
-let enriched: string[];
 beforeEach(async () => {
   ({ store } = await testStore());
-  after = 0;
-  enriched = [];
 });
 
 const sign = (body: string, secret = SECRET) => 'sha256=' + createHmac('sha256', secret).update(body).digest('hex');
@@ -33,32 +29,25 @@ const handle = (req: Request, over: Partial<Parameters<typeof handleGithubWebhoo
     store,
     now: NOW,
     secret: SECRET,
-    afterIngest: async () => {
-      after++;
-    },
-    enrichPr: async (repo, number) => {
-      enriched.push(`${repo}#${number}`);
-    },
     ...over,
   });
 
 describe('GitHub webhook', () => {
-  it('applies a signed delivery, marks the source healthy and triggers a recompute', async () => {
+  it('applies a signed delivery and marks the source healthy', async () => {
     const res = await handle(request(pullRequestEvent('opened')));
     expect(res.status).toBe(200);
     expect(await store.getPr(REPO, 3)).toMatchObject({ state: 'open' });
-    expect(after).toBe(1);
     expect(await store.getSources()).toMatchObject([{ source: 'github_webhook', lastOkAt: NOW }]);
   });
 
-  it('asks for the details GitHub leaves out of pull request events', async () => {
-    await handle(request(pullRequestEvent('opened')));
-    expect(enriched).toEqual([`${REPO}#3`]);
-  });
-
-  it('does not ask for details on events about other things', async () => {
-    await handle(request({ zen: 'x' }, { event: 'ping' }));
-    expect(enriched).toEqual([]);
+  it.each(['workflow_run', 'workflow_job', 'check_run', 'ping'])('answers %s at once and never touches the database', async (event) => {
+    const broken = Object.create(store) as PgStore;
+    broken.recordEvent = async () => {
+      throw new Error('the database was touched');
+    };
+    const res = await handle(request({ repository: { full_name: REPO } }, { event }), { store: broken });
+    expect(res.status).toBe(200);
+    expect(await store.getSources()).toEqual([]);
   });
 
   it.each([
@@ -72,7 +61,6 @@ describe('GitHub webhook', () => {
     expect(await res.text()).toBe('');
     expect(await store.getPr(REPO, 3)).toBeNull();
     expect(await store.getSources()).toEqual([]);
-    expect(after).toBe(0);
   });
 
   it('rejects everything when no secret is configured', async () => {
@@ -88,7 +76,6 @@ describe('GitHub webhook', () => {
     const res = await handle(request(pullRequestEvent('opened')));
     expect(res.status).toBe(200);
     expect((await store.getPr(REPO, 3))?.title).toBe('changed since');
-    expect(after).toBe(1);
   });
 
   it('rejects a delivery without an id or an event name', async () => {
@@ -103,16 +90,6 @@ describe('GitHub webhook', () => {
       body,
     });
     expect((await handle(req)).status).toBe(400);
-  });
-
-  it('a failing recompute does not fail the delivery: the data is stored and the tick will catch up', async () => {
-    const res = await handle(request(pullRequestEvent('opened')), {
-      afterIngest: async () => {
-        throw new Error('telegram down');
-      },
-    });
-    expect(res.status).toBe(200);
-    expect(await store.getPr(REPO, 3)).not.toBeNull();
   });
 
   it('a failure to store answers 500 and marks the source unhealthy', async () => {

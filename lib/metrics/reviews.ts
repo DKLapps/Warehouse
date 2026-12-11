@@ -54,7 +54,7 @@ export async function collectReviews(store: Store, now: Date, fetchReviews: Fetc
   if (now.getTime() - ok < EVERY_MS) return 'fresh';
   if (err > ok && now.getTime() - err < RETRY_MS) return 'backing off';
 
-  const [snap, docs] = await Promise.all([store.loadSnapshot(now), store.listDocs({ bodies: false })]);
+  const [snap, docs] = await Promise.all([store.loadSnapshot(), store.listDocs({ bodies: false })]);
   const apps = appsFromDocs(snap.repos, docs);
   if (apps.length === 0) {
     await store.touchSource('appstore_reviews', now, true, 'в паспортах нет ссылок на App Store (links.store)');

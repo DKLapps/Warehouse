@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskRow } from '@/lib/domain/backlog';
 import type { StandardReport } from '@/lib/domain/standard';
-import type { PullRequest, Repo } from '@/lib/domain/types';
+import type { PullRequest } from '@/lib/domain/types';
 import { WATCH, watchAlerts } from '@/lib/domain/watch';
 
 const NOW = new Date('2026-12-08T12:00:00Z');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
 const day = (n: number) => daysAgo(n).toISOString().slice(0, 10);
-const repos: Repo[] = [{ fullName: 'o/a', projectId: 'p-a', defaultBranch: 'main' }];
 
 const task = (over: Partial<TaskRow>): TaskRow => ({
   id: '2026-11-20-x', project: 'A', projectId: 'p-a', repo: 'o/a', title: 'Задача', status: 'in-progress', type: 'chore',
@@ -21,7 +20,7 @@ const pr = (over: Partial<PullRequest>): PullRequest => ({
   });
 
 const checked = { state: 'ok', issues: 0, checks: [], deviations: [], checkedAt: NOW.toISOString() } as StandardReport;
-const empty = { tasks: [], prs: [], repos, standard: { byProject: { 'p-z': checked }, lastAudit: day(3) } };
+const empty = { tasks: [], prs: [], standard: { byProject: { 'p-z': checked }, lastAudit: day(3) } };
 
 describe('watchAlerts', () => {
   it('notes a task in progress nobody moved for a week', () => {
@@ -44,15 +43,8 @@ describe('watchAlerts', () => {
     expect(watchAlerts({ ...empty, tasks: [task({ pr: 9, branch: null })], prs: [byNumber] }, NOW)).toEqual([]);
   });
 
-  it('notes an open PR that has not moved for days, unless another item already speaks for it', () => {
-    const out = watchAlerts({ ...empty, prs: [pr({})] }, NOW);
-    expect(out).toEqual([expect.objectContaining({ key: 'watch:pr:o/a#5', kind: 'pr_stalled', pr: { repo: 'o/a', number: 5 } })]);
-    expect(out[0]!.text).toContain('PR #5 Fix');
-    expect(watchAlerts({ ...empty, prs: [pr({ checks: 'failure' })] }, NOW)).toEqual([]);
-    expect(watchAlerts({ ...empty, prs: [pr({ checks: 'success', mergeable: true })] }, NOW)).toEqual([]);
-    expect(watchAlerts({ ...empty, prs: [pr({ updatedAt: daysAgo(1) })] }, NOW)).toEqual([]);
-    expect(watchAlerts({ ...empty, prs: [pr({ state: 'closed' })] }, NOW)).toEqual([]);
-    expect(watchAlerts({ ...empty, prs: [pr({ draft: true })] }, NOW)[0]!.text).toContain('черновик');
+  it('says nothing about pull requests themselves: Claude Duet follows those', () => {
+    expect(watchAlerts({ ...empty, prs: [pr({})] }, NOW)).toEqual([]);
   });
 
   it('notes an audit that is overdue, or never was', () => {

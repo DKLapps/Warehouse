@@ -1,6 +1,3 @@
-import { managerState, managerView } from './manager';
-import { isStale } from '@/lib/domain/queue';
-import { macHistory } from '@/lib/domain/mac-history';
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { buildBacklogView, summarizeBacklog } from '@/lib/domain/backlog';
@@ -9,7 +6,6 @@ import { loadReleases } from './releases';
 import { standardSummary } from '@/lib/domain/standard';
 import { buildBoardView } from '@/lib/domain/board';
 import { dismissPatch, snoozePatch } from '@/lib/domain/items';
-import { estimateQueue } from '@/lib/domain/queue';
 import type { GithubApp } from '@/lib/github/app';
 import type { Store } from '@/lib/store/store';
 
@@ -58,22 +54,14 @@ export function nextMorning(now: Date, timezone: string): Date {
 export async function handleBoard(deps: OwnerDeps): Promise<Response> {
   if (!(await deps.isOwner())) return empty(401);
   const { store, now } = deps;
-  const [snap, items, history, sources, settings] = await Promise.all([
-    store.loadSnapshot(now),
-    store.loadItems(),
-    store.loadJobHistory(now),
-    store.getSources(),
-    store.getSettings(),
-  ]);
-  const queue = estimateQueue({ runs: snap.runs, jobs: snap.jobs, history, sessions: snap.sessions }, now, settings);
+  const [snap, items, sources] = await Promise.all([store.loadSnapshot(), store.loadItems(), store.getSources()]);
   // Right after a deploy the table may not exist yet (the tick creates it): the board must still open.
   const [docs, docsState] = await Promise.all([store.listDocs({ bodies: false }).catch(() => []), store.listDocsState().catch(() => [])]);
   const view = buildBacklogView(snap.projects, snap.repos, docs, now);
   const backlog = summarizeBacklog(view);
   const standard = standardSummary(snap.projects, snap.repos, docsState, view);
-  const macBuilds = macHistory(history, snap.repos, snap.projects, now, settings.timezone);
   const releases = releaseBoard((await loadReleases(store, snap, now)).summaries, now);
-  return json({ ...buildBoardView(snap, items, queue, sources, now, settings), backlog, macBuilds, standard, releases });
+  return json({ ...buildBoardView(snap, items, sources, now), backlog, standard, releases });
 }
 
 /** Tasks, plans and decisions of every project, as their repositories hold them. */
@@ -81,16 +69,13 @@ export async function handleBacklog(deps: OwnerDeps): Promise<Response> {
   if (!(await deps.isOwner())) return empty(401);
   const { store, now } = deps;
   const [snap, docs, state] = await Promise.all([
-    store.loadSnapshot(now),
+    store.loadSnapshot(),
     store.listDocs().catch(() => []),
     store.listDocsState().catch(() => []),
   ]);
   const read = state.map((s) => s.syncedAt?.getTime() ?? 0).filter((t) => t > 0);
-  // Right after a deploy the launches table may not exist yet: the backlog still opens.
-  const manager = await managerState(deps.store, now).then(managerView, () => null);
   return json({
     ...buildBacklogView(snap.projects, snap.repos, docs, now),
-    manager,
     syncedAt: read.length > 0 ? new Date(Math.max(...read)).toISOString() : null,
   });
 }
@@ -119,48 +104,19 @@ export async function handleItemAction(req: Request, id: string, deps: OwnerDeps
   return empty(204);
 }
 
-export async function handleCancelRun(idParam: string, deps: OwnerDeps): Promise<Response> {
-  if (!(await deps.isOwner())) return empty(401);
-  if (!/^\d{1,18}$/.test(idParam)) return empty(404);
-  const run = await deps.store.getRun(Number(idParam));
-  if (!run) return empty(404);
-  if (run.status === 'completed') return empty(409);
-  // A build that is running and nothing newer replaces is not the owner's to stop from the page:
-  // only a waiting build or one a newer push made stale gets the button, and so the API. A run
-  // GitHub calls «in progress» still waits while one of its jobs is queued (a mac job behind the
-  // account's limit, after its linux jobs started).
-  if (run.status === 'in_progress') {
-    const { runs, jobs } = await deps.store.loadSnapshot(deps.now);
-    const waiting = jobs.some((j) => j.runId === run.id && j.status === 'queued');
-    if (!waiting && !isStale(run, runs)) return empty(409);
-  }
-  if (!deps.github) return json({ error: 'Приложение GitHub не настроено' }, 503);
-  try {
-    await deps.github.cancelRun(run.repo, run.id);
-  } catch (err) {
-    return json({ error: err instanceof Error ? err.message : 'GitHub отказал' }, 502);
-  }
-  return empty(204);
-}
-
 export async function handleSettingsGet(deps: OwnerDeps): Promise<Response> {
   if (!(await deps.isOwner())) return empty(401);
   const [settings, snap, sources] = await Promise.all([
     deps.store.getSettings(),
-    deps.store.loadSnapshot(deps.now),
+    deps.store.loadSnapshot(),
     deps.store.getSources(),
   ]);
-  const repoProject = new Set(snap.repos.map((r) => r.fullName));
   const link = settings.telegramLinkCode;
   return json({
     settings: {
-      workingTtlMin: settings.workingTtlMin,
-      notifyDelayMin: settings.notifyDelayMin,
       quietStart: settings.quietStart,
       quietEnd: settings.quietEnd,
       timezone: settings.timezone,
-      macosLimit: settings.macosLimit,
-      observedMacosLimit: settings.observedMacosLimit,
     },
     telegram: {
       bound: settings.telegramChatId !== null,
@@ -171,16 +127,12 @@ export async function handleSettingsGet(deps: OwnerDeps): Promise<Response> {
       name: p.name,
       repos: snap.repos.filter((r) => r.projectId === p.id).map((r) => r.fullName),
     })),
-    looseSessions: snap.sessions
-      .filter((s) => !s.archived && s.projectId === null && !(s.repo && repoProject.has(s.repo)))
-      .map((s) => ({ id: s.id, title: s.title })),
     sources,
     metrics: {
       trialCostLimit: settings.metricsTrialCostLimit,
       inDigest: settings.metricsInDigest,
       revenuecatProjects: Object.entries(settings.revenuecatProjects).map(([id, p]) => ({ id, name: p.name, projectId: p.projectId })),
     },
-    manager: { mode: settings.managerMode, dailyLimit: settings.managerDailyLimit, concurrentLimit: settings.managerConcurrentLimit },
   });
 }
 
@@ -191,16 +143,10 @@ const SettingsAction = z.discriminatedUnion('action', [
     action: z.literal('update'),
     settings: z
       .object({
-        workingTtlMin: z.number().int().min(10).max(1440),
-        notifyDelayMin: z.number().int().min(0).max(60),
         quietStart: HHMM,
         quietEnd: HHMM,
-        macosLimit: z.number().int().min(1).max(50).nullable(),
         metricsTrialCostLimit: z.number().positive().max(100_000),
         metricsInDigest: z.boolean(),
-        managerMode: z.enum(['off', 'propose', 'auto']),
-        managerDailyLimit: z.number().int().min(0).max(10),
-        managerConcurrentLimit: z.number().int().min(1).max(5),
       })
       .partial()
       .strict(),
@@ -209,7 +155,6 @@ const SettingsAction = z.discriminatedUnion('action', [
   z.object({ action: z.literal('unlinkTelegram') }),
   z.object({ action: z.literal('renameProject'), projectId: z.string().min(1), name: z.string().trim().min(1).max(80) }),
   z.object({ action: z.literal('moveRepo'), repo: z.string().min(1), projectId: z.string().min(1) }),
-  z.object({ action: z.literal('assignSession'), sessionId: z.string().min(1), projectId: z.string().min(1) }),
   z.object({ action: z.literal('linkRevenueCat'), revenuecatId: z.string().min(1), projectId: z.string().min(1).nullable() }),
 ]);
 
@@ -220,7 +165,7 @@ export async function handleSettingsPost(req: Request, deps: OwnerDeps): Promise
   const { store, now } = deps;
   const a = parsed.data;
 
-  const projectExists = async (id: string) => (await store.loadSnapshot(now)).projects.some((p) => p.id === id);
+  const projectExists = async (id: string) => (await store.loadSnapshot()).projects.some((p) => p.id === id);
 
   switch (a.action) {
     case 'update':
@@ -242,10 +187,6 @@ export async function handleSettingsPost(req: Request, deps: OwnerDeps): Promise
     case 'moveRepo':
       if (!(await projectExists(a.projectId)) || !(await store.getRepo(a.repo))) return empty(400);
       await store.moveRepo(a.repo, a.projectId);
-      return empty(204);
-    case 'assignSession':
-      if (!(await projectExists(a.projectId)) || !(await store.getSession(a.sessionId))) return empty(400);
-      await store.upsertSession({ id: a.sessionId, projectId: a.projectId });
       return empty(204);
     case 'linkRevenueCat': {
       const { revenuecatProjects } = await store.getSettings();

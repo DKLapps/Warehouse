@@ -85,7 +85,7 @@ export async function collectReleases(store: Store, now: Date, client: ReleasesC
     await store.touchSource('appstore_releases', now, false, `приложения: ${failure(e)}`);
     return 'failed';
   }
-  const [snap, docs] = await Promise.all([store.loadSnapshot(now), store.listDocs({ bodies: false })]);
+  const [snap, docs] = await Promise.all([store.loadSnapshot(), store.listDocs({ bodies: false })]);
   const apps = matchApps(listed, snap.repos, docs, snap.projects);
   await store.saveApps(apps, now);
   const mine = apps.filter((a) => a.projectId !== null);

@@ -1,10 +1,10 @@
 ---
-status: idea
+status: dropped
 type: research
 priority: 3
 size: m
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-11
 ---
 # Названия сессий без часовой сверки
 
@@ -14,3 +14,6 @@ updated: 2026-11-26
 - название сессии приходит на панель без плановой задачи (из хука или иным путём), либо решено, что оно не нужно.
 
 Заметки: Причина и приёмник `/api/report/sessions` описаны в [setup.md](../setup.md), §6.4.
+
+Отменена 2026-12-11: учёт сессий и запросов ведёт Claude Duet, Warehouse его больше не делает
+(decisions/2026-12-11-product-focus.md).

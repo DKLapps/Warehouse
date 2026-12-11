@@ -26,7 +26,7 @@ const pr = (over: Partial<PullRequest>): PullRequest => ({
 });
 
 const item = (over: Partial<StoredItem>): StoredItem => ({
-  id: 'i', key: 'k', kind: 'session_needs_owner', level: 'request', projectId: 'p-a', text: 'ответить сессии', sessionId: null, pr: null,
+  id: 'i', key: 'k', kind: 'release_rejected', level: 'request', projectId: 'p-a', text: 'ответить Apple', sessionId: null, pr: null,
   repo: null, since: daysAgo(4), status: 'open', firstSeenAt: daysAgo(4), snoozedUntil: null, dismissedText: null, notifiedAt: null,
   notifiedText: null, telegramMessageId: null, resolvedAt: null, ...over,
 });
@@ -150,7 +150,7 @@ describe('formatWeek', () => {
   it('stays within Telegram’s limit by dropping whole lines from the end', () => {
     const long = 'x'.repeat(300);
     const many = Array.from({ length: 12 }, (_, i) => item({ id: `w${i}`, text: `${long} ${i}`, since: daysAgo(i + 1) }));
-    const stalled = many.map((i) => ({ ...i, kind: 'pr_stalled' as const, level: 'note' as const }));
+    const stalled = many.map((i) => ({ ...i, kind: 'task_stalled' as const, level: 'note' as const }));
     const r = weeklyReport(input({ items: [...many, ...stalled], metrics: [] }), NOW);
     r.metrics = Array.from({ length: 12 }, () => long);
     const text = formatWeek(r, 'https://w.example');

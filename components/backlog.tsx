@@ -4,13 +4,13 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { daysTo, type BacklogView, type DecisionRow, type PlanRow, type ProjectBacklog, type TaskRow } from '@/lib/domain/backlog';
 import { duration, planLabel, plural, stageLabel, taskLabel, typeLabel } from './format';
-import { ManagerBlock, type ManagerData } from './manager';
 import { Chip, EmptyRow, Page, Pill, Section, link } from './page';
 import { Card, CardContent } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
-const POLL_MS = 60_000;
-type View = BacklogView & { syncedAt: string | null; manager: ManagerData | null };
+/** A tab shown again after this long reads the docs again; otherwise a page reads them once. */
+const STALE_MS = 10 * 60_000;
+type View = BacklogView & { syncedAt: string | null };
 type Filter = 'open' | 'owner' | 'in-progress' | 'ready' | 'idea';
 
 const FILTERS: { id: Filter; label: string }[] = [
@@ -24,14 +24,19 @@ const FILTERS: { id: Filter; label: string }[] = [
 const matches = (t: TaskRow, f: Filter) =>
   f === 'open' || (f === 'owner' ? !!t.needsOwner : !t.needsOwner && t.status === f);
 
-/** The projects' docs as `/api/backlog` gives them, read again every minute. */
+/**
+ * The projects' docs as `/api/backlog` gives them: read when the page opens, and again when the
+ * owner comes back to a tab left for a while. No polling: every read wakes the database.
+ */
 export function useBacklog() {
   const router = useRouter();
   const [view, setView] = useState<View | null>(null);
   const [offline, setOffline] = useState(false);
   const alive = useRef(true);
+  const loadedAt = useRef(0);
 
   const load = useCallback(async () => {
+    loadedAt.current = Date.now();
     try {
       const res = await fetch('/api/backlog', { cache: 'no-store' });
       if (res.status === 401) {
@@ -52,11 +57,12 @@ export function useBacklog() {
   useEffect(() => {
     alive.current = true;
     const first = setTimeout(load, 0);
-    const poll = setInterval(load, POLL_MS);
+    const onVisible = () => document.visibilityState === 'visible' && Date.now() - loadedAt.current > STALE_MS && load();
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       alive.current = false;
       clearTimeout(first);
-      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [load]);
 
@@ -79,7 +85,7 @@ function useProjectParam(): [string | null, (id: string | null) => void] {
 }
 
 export function Backlog() {
-  const { view, offline, reload } = useBacklog();
+  const { view, offline } = useBacklog();
   const [projectId, chooseProject] = useProjectParam();
 
   const project = view?.projects.find((p) => p.id === projectId) ?? null;
@@ -119,7 +125,6 @@ export function Backlog() {
 
           {project && <PassportCard project={project} />}
 
-          {!project && view.manager && <ManagerBlock manager={view.manager} onChanged={() => void reload()} />}
 
           {view.projects.length > 0 && <ProjectDocs projects={view.projects} project={project} />}
         </>

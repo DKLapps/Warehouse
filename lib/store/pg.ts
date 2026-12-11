@@ -3,24 +3,17 @@ import type { ItemChanges, ItemPatch, ItemStatus, StoredItem } from '@/lib/domai
 import {
   DEFAULT_SETTINGS,
   type Checks,
-  type Job,
   type Project,
   type PullRequest,
-  type ReconcileBucket,
   type Repo,
-  type Run,
-  type RunStatus,
-  type Session,
-  type SessionState,
   type Settings,
   type Snapshot,
 } from '@/lib/domain/types';
-import type { DocsState, LaunchTask, PrPatch, SessionPatch, SourceHealth, SourceName, Store } from './store';
+import type { DocsState, SourceHealth, SourceName, Store } from './store';
 import type { ClosedTask } from '@/lib/domain/week';
 import type { Review, ReviewStatus } from '@/lib/domain/feedback';
 import type { AppBuild, AppRecord, AppVersion } from '@/lib/domain/releases';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
-import type { Launch, LaunchStatus, ManagerMode } from '@/lib/domain/manager';
 import type { RepoStandard } from '@/lib/domain/standard';
 import type { MetricDay, MetricName, MetricRead, MetricSource } from '@/lib/domain/metrics';
 
@@ -43,26 +36,6 @@ const must = (v: unknown): Date => date(v) as Date;
 const num = (v: unknown): number => Number(v);
 const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
-const toSession = (r: Row): Session => ({
-  id: String(r.id),
-  projectId: str(r.project_id),
-  repo: str(r.repo),
-  branch: str(r.branch),
-  title: str(r.title),
-  state: r.state as SessionState,
-  stateText: String(r.state_text),
-  reportedAt: date(r.reported_at),
-  archived: Boolean(r.archived),
-  reconcile: r.rec_bucket
-    ? {
-        bucket: r.rec_bucket as ReconcileBucket,
-        unread: Boolean(r.rec_unread),
-        summary: str(r.rec_summary),
-        updatedAt: must(r.rec_updated_at),
-      }
-    : null,
-});
-
 const toPr = (r: Row): PullRequest => ({
   repo: String(r.repo),
   number: num(r.number),
@@ -76,33 +49,6 @@ const toPr = (r: Row): PullRequest => ({
   openedAt: must(r.opened_at),
   updatedAt: must(r.updated_at),
   sessionId: str(r.session_id),
-});
-
-const toRun = (r: Row): Run => ({
-  id: num(r.id),
-  repo: String(r.repo),
-  workflow: String(r.workflow),
-  branch: String(r.branch),
-  headSha: String(r.head_sha),
-  event: String(r.event),
-  status: r.status as RunStatus,
-  conclusion: str(r.conclusion),
-  createdAt: must(r.created_at),
-  startedAt: date(r.started_at),
-  completedAt: date(r.completed_at),
-});
-
-const toJob = (r: Row): Job => ({
-  id: num(r.id),
-  runId: num(r.run_id),
-  repo: String(r.repo),
-  name: String(r.name),
-  labels: (r.labels as string[] | null) ?? [],
-  status: r.status as RunStatus,
-  conclusion: str(r.conclusion),
-  createdAt: must(r.created_at),
-  startedAt: date(r.started_at),
-  completedAt: date(r.completed_at),
 });
 
 const toItem = (r: Row): StoredItem => ({
@@ -165,25 +111,6 @@ function assignments(cols: Record<string, unknown>, offset = 0): { sets: string[
   };
 }
 
-function sessionColumns(s: SessionPatch): Record<string, unknown> {
-  const c: Record<string, unknown> = {};
-  if ('projectId' in s) c.project_id = s.projectId;
-  if ('repo' in s) c.repo = s.repo;
-  if ('branch' in s) c.branch = s.branch;
-  if ('title' in s) c.title = s.title;
-  if ('state' in s) c.state = s.state;
-  if ('stateText' in s) c.state_text = s.stateText;
-  if ('reportedAt' in s) c.reported_at = s.reportedAt ?? null;
-  if ('archived' in s) c.archived = s.archived;
-  if ('reconcile' in s) {
-    c.rec_bucket = s.reconcile?.bucket ?? null;
-    c.rec_unread = s.reconcile?.unread ?? null;
-    c.rec_summary = s.reconcile?.summary ?? null;
-    c.rec_updated_at = s.reconcile?.updatedAt ?? null;
-  }
-  return c;
-}
-
 function itemColumns(p: ItemPatch): Record<string, unknown> {
   const c: Record<string, unknown> = {};
   if ('status' in p) c.status = p.status;
@@ -201,13 +128,9 @@ function itemColumns(p: ItemPatch): Record<string, unknown> {
 
 function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
   const c: Record<string, unknown> = {};
-  if ('workingTtlMin' in p) c.working_ttl_min = p.workingTtlMin;
-  if ('notifyDelayMin' in p) c.notify_delay_min = p.notifyDelayMin;
   if ('quietStart' in p) c.quiet_start = p.quietStart;
   if ('quietEnd' in p) c.quiet_end = p.quietEnd;
   if ('timezone' in p) c.timezone = p.timezone;
-  if ('macosLimit' in p) c.macos_limit = p.macosLimit;
-  if ('observedMacosLimit' in p) c.observed_macos_limit = p.observedMacosLimit;
   if ('telegramChatId' in p) c.telegram_chat_id = p.telegramChatId;
   if ('lastDigestAt' in p) c.last_digest_at = p.lastDigestAt ?? null;
   if ('lastWeeklyAt' in p) c.last_weekly_at = p.lastWeeklyAt ?? null;
@@ -215,9 +138,6 @@ function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
   if ('metricsTrialCostLimit' in p) c.metrics_trial_cost_limit = p.metricsTrialCostLimit;
   if ('metricsInDigest' in p) c.metrics_in_digest = p.metricsInDigest;
   if ('revenuecatProjects' in p) c.revenuecat_projects = JSON.stringify(p.revenuecatProjects ?? {});
-  if ('managerMode' in p) c.manager_mode = p.managerMode;
-  if ('managerDailyLimit' in p) c.manager_daily_limit = p.managerDailyLimit;
-  if ('managerConcurrentLimit' in p) c.manager_concurrent_limit = p.managerConcurrentLimit;
   if ('telegramLinkCode' in p) {
     c.telegram_link_code = p.telegramLinkCode?.code ?? null;
     c.telegram_link_expires_at = p.telegramLinkCode?.expiresAt ?? null;
@@ -226,22 +146,6 @@ function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
 }
 
 const IDS = 'select jsonb_array_elements_text($1::text::jsonb)';
-
-const toLaunch = (r: Row): Launch => ({
-  id: String(r.id),
-  repo: String(r.repo),
-  taskId: String(r.task_id),
-  title: String(r.title),
-  projectId: str(r.project_id),
-  status: r.status as LaunchStatus,
-  createdAt: must(r.created_at),
-  claimedAt: date(r.claimed_at),
-  startedAt: date(r.started_at),
-  sessionId: str(r.session_id),
-  error: str(r.error),
-});
-
-const LIVE = "status in ('approved', 'claimed', 'started')";
 
 /** The stored map of RevenueCat projects; anything unreadable is no projects, not a failure. */
 function parseRcProjects(v: unknown): Settings['revenuecatProjects'] {
@@ -253,77 +157,20 @@ function parseRcProjects(v: unknown): Settings['revenuecatProjects'] {
   }
 }
 
-/** How long a read of the macOS job history is reused (`loadJobHistory`). */
-const HISTORY_TTL_MS = 5 * 60_000;
-const HISTORY_DAYS = 14;
-const DAY_MS = 24 * 60 * 60_000;
-
 export class PgStore implements Store {
-  /** The last read of `loadJobHistory`; see there. */
-  private history: { readAt: Date; jobs: Job[] } | null = null;
-
   constructor(private readonly sql: Sql) {}
 
-  async loadSnapshot(now: Date): Promise<Snapshot> {
-    const n = ts(now);
-    const [projects, repos, sessions, prs, runs, jobs] = await Promise.all([
+  async loadSnapshot(): Promise<Snapshot> {
+    const [projects, repos, prs] = await Promise.all([
       this.sql.query('select id, name from projects order by created_at, id'),
       this.sql.query('select * from repos order by full_name'),
-      this.sql.query(
-        `select * from sessions
-          where (not archived or rec_bucket = 'blocked')
-            and (state = 'needs_owner'
-                 or greatest(reported_at, rec_updated_at) > $1::timestamptz - interval '30 days')`,
-        [n],
-      ),
       this.sql.query(`select * from pull_requests where state = 'open' order by repo, number`),
-      this.sql.query(
-        `select * from runs
-          where status <> 'completed' or created_at > $1::timestamptz - interval '24 hours'
-         union
-         -- The latest decisive push run of each workflow on the default branch, however old:
-         -- «main красный» lasts as long as that run stays red. A workflow with no run for 30 days
-         -- was deleted or renamed; its last red is not the branch's state.
-         (select distinct on (r.repo, r.workflow) r.* from runs r
-            join repos p on p.full_name = r.repo and p.default_branch = r.branch
-           where r.event = 'push' and r.status = 'completed'
-             and r.conclusion in ('success', 'failure', 'timed_out')
-             and exists (select 1 from runs x where x.repo = r.repo and x.workflow = r.workflow
-                          and x.created_at > $1::timestamptz - interval '30 days')
-           order by r.repo, r.workflow, r.completed_at desc nulls last)`,
-        [n],
-      ),
-      this.sql.query(`select * from jobs where status <> 'completed'`),
     ]);
     return {
       projects: projects.map((r): Project => ({ id: String(r.id), name: String(r.name) })),
       repos: repos.map(toRepo),
-      sessions: sessions.map(toSession),
       prs: prs.map(toPr),
-      runs: runs.map(toRun),
-      jobs: jobs.map(toJob),
     };
-  }
-
-  /**
-   * macOS jobs only, as `isMacJob` tells them. The board, every recompute and the manager ask for
-   * it — several times a minute — and it is the biggest read of all, while it changes only when a
-   * build finishes. So it is kept for `HISTORY_TTL_MS`; a job this store writes drops the copy at
-   * once, one another server instance writes shows up within the TTL.
-   */
-  async loadJobHistory(now: Date): Promise<Job[]> {
-    const cached = this.history;
-    if (!cached || now.getTime() - cached.readAt.getTime() >= HISTORY_TTL_MS || now < cached.readAt) {
-      const rows = await this.sql.query(
-        `select * from jobs where status = 'completed' and completed_at > $1::timestamptz - interval '14 days'
-            and exists (select 1 from unnest(labels) l where l ~* '^(macos|xcode)')`,
-        [ts(now)],
-      );
-      this.history = { readAt: now, jobs: rows.map(toJob) };
-      return this.history.jobs;
-    }
-    const since = now.getTime() - HISTORY_DAYS * DAY_MS;
-    return cached.jobs.filter((j) => j.completedAt !== null && j.completedAt.getTime() > since);
   }
 
   async loadItems(): Promise<StoredItem[]> {
@@ -339,13 +186,9 @@ export class PgStore implements Store {
     const [r] = await this.sql.query('select * from settings where id = 1');
     if (!r) return DEFAULT_SETTINGS;
     return {
-      workingTtlMin: num(r.working_ttl_min),
-      notifyDelayMin: num(r.notify_delay_min),
       quietStart: String(r.quiet_start),
       quietEnd: String(r.quiet_end),
       timezone: String(r.timezone),
-      macosLimit: r.macos_limit === null ? null : num(r.macos_limit),
-      observedMacosLimit: r.observed_macos_limit === null ? null : num(r.observed_macos_limit),
       telegramChatId: str(r.telegram_chat_id),
       lastDigestAt: date(r.last_digest_at),
       lastWeeklyAt: date(r.last_weekly_at),
@@ -356,10 +199,6 @@ export class PgStore implements Store {
       metricsTrialCostLimit: r.metrics_trial_cost_limit === undefined ? DEFAULT_SETTINGS.metricsTrialCostLimit : num(r.metrics_trial_cost_limit),
       metricsInDigest: r.metrics_in_digest === undefined ? DEFAULT_SETTINGS.metricsInDigest : Boolean(r.metrics_in_digest),
       revenuecatProjects: parseRcProjects(r.revenuecat_projects),
-      managerMode: (r.manager_mode as ManagerMode | undefined) ?? DEFAULT_SETTINGS.managerMode,
-      managerDailyLimit: r.manager_daily_limit === undefined ? DEFAULT_SETTINGS.managerDailyLimit : num(r.manager_daily_limit),
-      managerConcurrentLimit:
-        r.manager_concurrent_limit === undefined ? DEFAULT_SETTINGS.managerConcurrentLimit : num(r.manager_concurrent_limit),
     };
   }
 
@@ -430,48 +269,9 @@ export class PgStore implements Store {
     return r ? toPr(r) : null;
   }
 
-  async getRun(id: number): Promise<Run | null> {
-    const [r] = await this.sql.query('select * from runs where id = $1', [id]);
-    return r ? toRun(r) : null;
-  }
-
-  async getJob(id: number): Promise<Job | null> {
-    const [r] = await this.sql.query('select * from jobs where id = $1', [id]);
-    return r ? toJob(r) : null;
-  }
-
-  async getSession(id: string): Promise<Session | null> {
-    const [r] = await this.sql.query('select * from sessions where id = $1', [id]);
-    return r ? toSession(r) : null;
-  }
-
   async getRepo(fullName: string): Promise<Repo | null> {
     const [r] = await this.sql.query('select * from repos where full_name = $1', [fullName]);
     return r ? toRepo(r) : null;
-  }
-
-  async findOpenPr(repo: string, branch: string): Promise<PullRequest | null> {
-    const [r] = await this.sql.query(
-      `select * from pull_requests where repo = $1 and branch = $2 and state = 'open' order by number desc limit 1`,
-      [repo, branch],
-    );
-    return r ? toPr(r) : null;
-  }
-
-  async listOpenPrsByHead(repo: string, headSha: string): Promise<PullRequest[]> {
-    const rows = await this.sql.query(
-      `select * from pull_requests where repo = $1 and head_sha = $2 and state = 'open' order by number`,
-      [repo, headSha],
-    );
-    return rows.map(toPr);
-  }
-
-  async listRunsByHead(repo: string, headSha: string): Promise<Run[]> {
-    const rows = await this.sql.query('select * from runs where repo = $1 and head_sha = $2 order by created_at, id', [
-      repo,
-      headSha,
-    ]);
-    return rows.map(toRun);
   }
 
   async applyItemChanges(changes: ItemChanges, now: Date): Promise<void> {
@@ -530,107 +330,6 @@ export class PgStore implements Store {
         [id, ts(at), messageId, textByItem[id] ?? null],
       );
     }
-  }
-
-  async listLaunches(since: Date): Promise<Launch[]> {
-    const rows = await this.sql.query(
-      `select * from manager_launches where created_at >= $1::timestamptz or ${LIVE} order by created_at, id`,
-      [ts(since)],
-    );
-    return rows.map(toLaunch);
-  }
-
-  /** A claim that never became a session gives way: an hour is far more than a launch takes. */
-  private async expireStaleClaims(now: Date): Promise<void> {
-    await this.sql.query(
-      `update manager_launches set status = 'failed', error = coalesce(error, 'сессия не запустилась за час')
-        where status = 'claimed' and claimed_at < $1::timestamptz - interval '1 hour'`,
-      [ts(now)],
-    );
-  }
-
-  async approveLaunch(t: LaunchTask, now: Date): Promise<'ok' | 'taken'> {
-    await this.expireStaleClaims(now);
-    const rows = await this.sql.query(
-      `insert into manager_launches (repo, task_id, title, project_id, status, created_at, approved_at)
-       values ($1, $2, $3, $4, 'approved', $5::timestamptz, $5::timestamptz)
-       on conflict (repo, task_id) where ${LIVE} do nothing returning id`,
-      [t.repo, t.taskId, t.title, t.projectId, ts(now)],
-    );
-    return rows.length > 0 ? 'ok' : 'taken';
-  }
-
-  async startByOwner(t: LaunchTask, now: Date): Promise<'ok' | 'taken'> {
-    await this.expireStaleClaims(now);
-    const approved = await this.sql.query(
-      `update manager_launches set status = 'started', started_at = $3::timestamptz
-        where repo = $1 and task_id = $2 and status = 'approved' returning id`,
-      [t.repo, t.taskId, ts(now)],
-    );
-    if (approved.length > 0) return 'ok';
-    const rows = await this.sql.query(
-      `insert into manager_launches (repo, task_id, title, project_id, status, created_at, started_at)
-       values ($1, $2, $3, $4, 'started', $5::timestamptz, $5::timestamptz)
-       on conflict (repo, task_id) where ${LIVE} do nothing returning id`,
-      [t.repo, t.taskId, t.title, t.projectId, ts(now)],
-    );
-    return rows.length > 0 ? 'ok' : 'taken';
-  }
-
-  async dismissLaunch(t: LaunchTask, now: Date): Promise<void> {
-    await this.sql.query(
-      `insert into manager_launches (repo, task_id, title, project_id, status, created_at)
-       values ($1, $2, $3, $4, 'dismissed', $5::timestamptz)`,
-      [t.repo, t.taskId, t.title, t.projectId, ts(now)],
-    );
-  }
-
-  async releaseLaunch(id: string, now: Date): Promise<boolean> {
-    const rows = await this.sql.query(
-      `update manager_launches set status = 'released', error = coalesce(error, 'отпущен ' || $2) where id = $1 and ${LIVE} returning id`,
-      [id, ts(now)],
-    );
-    return rows.length > 0;
-  }
-
-  async claimLaunches(ids: string[], fresh: LaunchTask[], now: Date): Promise<Launch[]> {
-    await this.expireStaleClaims(now);
-    const taken: Launch[] = [];
-    if (ids.length > 0) {
-      const rows = await this.sql.query(
-        `update manager_launches set status = 'claimed', claimed_at = $2::timestamptz
-          where id in (${IDS}) and status = 'approved' returning *`,
-        [JSON.stringify(ids), ts(now)],
-      );
-      taken.push(...rows.map(toLaunch));
-    }
-    for (const t of fresh) {
-      const rows = await this.sql.query(
-        `insert into manager_launches (repo, task_id, title, project_id, status, created_at, claimed_at)
-         values ($1, $2, $3, $4, 'claimed', $5::timestamptz, $5::timestamptz)
-         on conflict (repo, task_id) where ${LIVE} do nothing returning *`,
-        [t.repo, t.taskId, t.title, t.projectId, ts(now)],
-      );
-      taken.push(...rows.map(toLaunch));
-    }
-    return taken;
-  }
-
-  async markStarted(id: string, sessionId: string, now: Date): Promise<boolean> {
-    const rows = await this.sql.query(
-      `update manager_launches set status = 'started', session_id = $2, started_at = $3::timestamptz
-        where id = $1 and status = 'claimed' returning id`,
-      [id, sessionId, ts(now)],
-    );
-    return rows.length > 0;
-  }
-
-  async markFailed(id: string, error: string, now: Date): Promise<boolean> {
-    const rows = await this.sql.query(
-      `update manager_launches set status = 'failed', error = $2 where id = $1 and status = 'claimed' returning id`,
-      [id, `${error.slice(0, 280)} (${now.toISOString().slice(0, 16)})`],
-    );
-    return rows.length > 0;
   }
 
   async claimDigest(prev: Date | null, now: Date): Promise<boolean> {
@@ -764,35 +463,6 @@ export class PgStore implements Store {
     await this.sql.query(`update settings set ${sets.join(', ')} where id = 1`, values);
   }
 
-  async upsertSession(s: SessionPatch): Promise<void> {
-    const cols = sessionColumns(s);
-    const names = Object.keys(cols);
-    if (names.length === 0) {
-      await this.sql.query('insert into sessions (id) values ($1) on conflict (id) do nothing', [s.id]);
-      return;
-    }
-    const cast = (c: string) => (TIMESTAMP_COLUMNS.has(c) ? '::timestamptz' : '');
-    const values = names.map((c) => (cols[c] instanceof Date ? ts(cols[c] as Date) : cols[c]));
-    await this.sql.query(
-      `insert into sessions (id, ${names.join(', ')})
-       values ($1, ${names.map((c, i) => `$${i + 2}${cast(c)}`).join(', ')})
-       on conflict (id) do update set ${names.map((c) => `${c} = excluded.${c}`).join(', ')}`,
-      [s.id, ...values],
-    );
-  }
-
-  async adoptSessionsFromPrs(): Promise<void> {
-    await this.sql.query(
-      `update sessions s
-          set project_id = r.project_id,
-              repo = coalesce(s.repo, pr.repo),
-              branch = coalesce(s.branch, pr.branch)
-         from pull_requests pr
-         join repos r on r.full_name = pr.repo
-        where pr.session_id = s.id and s.project_id is null`,
-    );
-  }
-
   async upsertPr(p: PullRequest): Promise<void> {
     await this.sql.query(
       `insert into pull_requests (repo, number, title, branch, head_sha, state, draft, mergeable, checks, opened_at, updated_at, session_id)
@@ -817,7 +487,6 @@ export class PgStore implements Store {
   }
 
   async renameRepo(from: string, to: string): Promise<void> {
-    this.history = null;
     if (from === to) return;
     // One DO block runs as one statement: a rename half done would leave a repository's rows split
     // between two names. A block takes no parameters, so the names go in as literals: GitHub's names
@@ -845,9 +514,6 @@ export class PgStore implements Store {
          delete from pull_requests x where x.repo = f
            and exists (select 1 from pull_requests n where n.repo = t and n.number = x.number);
          update pull_requests set repo = t where repo = f;
-         update runs set repo = t where repo = f;
-         update jobs set repo = t where repo = f;
-         update sessions set repo = t where repo = f;
          -- Items keep their identity (and their Telegram message) under the new name; a live item the
          -- new name already has wins over the old one.
          update items x set status = 'resolved', resolved_at = now()
@@ -858,59 +524,12 @@ export class PgStore implements Store {
          delete from project_docs d where d.repo = f
            and exists (select 1 from project_docs n where n.repo = t and n.path = d.path);
          update project_docs set repo = t where repo = f;
-         -- Closed tasks and launches are keyed by the name too; a row the new name already has wins.
+         -- Closed tasks are keyed by the name too; a row the new name already has wins.
          delete from closed_tasks x where x.repo = f
            and exists (select 1 from closed_tasks n where n.repo = t and n.id = x.id);
          update closed_tasks set repo = t where repo = f;
-         update manager_launches x set status = 'released'
-           where x.repo = f and x.status in ('approved', 'claimed', 'started')
-             and exists (select 1 from manager_launches n where n.repo = t and n.task_id = x.task_id
-               and n.status in ('approved', 'claimed', 'started'));
-         update manager_launches set repo = t where repo = f;
          delete from repos where full_name = f;
        end $wh_rename$;`,
-    );
-  }
-
-  async forgetMergeable(repo: string): Promise<void> {
-    await this.sql.query("update pull_requests set mergeable = null where repo = $1 and state = 'open'", [repo]);
-  }
-
-  async patchPr(repo: string, number: number, patch: PrPatch): Promise<void> {
-    const columns: Record<keyof PrPatch, string> = { checks: 'checks', headSha: 'head_sha', mergeable: 'mergeable', sessionId: 'session_id' };
-    const keys = (Object.keys(patch) as (keyof PrPatch)[]).filter((k) => k in columns);
-    if (keys.length === 0) return;
-    const sets = keys.map((k, i) => columns[k] + ' = $' + String(i + 3));
-    await this.sql.query('update pull_requests set ' + sets.join(', ') + ' where repo = $1 and number = $2', [
-      repo,
-      number,
-      ...keys.map((k) => patch[k] ?? null),
-    ]);
-  }
-
-  async upsertRun(r: Run): Promise<void> {
-    await this.sql.query(
-      `insert into runs (id, repo, workflow, branch, head_sha, event, status, conclusion, created_at, started_at, completed_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11::timestamptz)
-       on conflict (id) do update set
-         repo = excluded.repo, workflow = excluded.workflow, branch = excluded.branch, head_sha = excluded.head_sha,
-         event = excluded.event, status = excluded.status, conclusion = excluded.conclusion,
-         created_at = excluded.created_at, started_at = excluded.started_at, completed_at = excluded.completed_at`,
-      [r.id, r.repo, r.workflow, r.branch, r.headSha, r.event, r.status, r.conclusion, ts(r.createdAt), ts(r.startedAt), ts(r.completedAt)],
-    );
-  }
-
-  async upsertJob(j: Job): Promise<void> {
-    this.history = null;
-    await this.sql.query(
-      `insert into jobs (id, run_id, repo, name, labels, status, conclusion, created_at, started_at, completed_at)
-       values ($1, $2, $3, $4, array(select jsonb_array_elements_text($5::text::jsonb)), $6, $7,
-               $8::timestamptz, $9::timestamptz, $10::timestamptz)
-       on conflict (id) do update set
-         run_id = excluded.run_id, repo = excluded.repo, name = excluded.name, labels = excluded.labels,
-         status = excluded.status, conclusion = excluded.conclusion, created_at = excluded.created_at,
-         started_at = excluded.started_at, completed_at = excluded.completed_at`,
-      [j.id, j.runId, j.repo, j.name, JSON.stringify(j.labels), j.status, j.conclusion, ts(j.createdAt), ts(j.startedAt), ts(j.completedAt)],
     );
   }
 

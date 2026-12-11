@@ -1,4 +1,4 @@
-import { computeAttention, managerAlerts, metricsAlerts } from '@/lib/domain/attention';
+import { metricsAlerts } from '@/lib/domain/attention';
 import { buildBacklogView } from '@/lib/domain/backlog';
 import { standardSummary } from '@/lib/domain/standard';
 import { watchAlerts } from '@/lib/domain/watch';
@@ -9,9 +9,7 @@ import { formatWeek, isWeeklyDue } from '@/lib/domain/week';
 import { loadWeek } from '@/lib/api/week';
 import { addDays, digestLines, isoDay, ownerFromDocs, summarize, trialCostAlerts } from '@/lib/domain/metrics';
 import { reconcileItems } from '@/lib/domain/items';
-import { isDigestDue, planNotifications, type DigestSection } from '@/lib/domain/notify';
-import { managerState } from '@/lib/api/manager';
-import { observeLimit } from '@/lib/domain/queue';
+import { planNotifications, type DigestSection } from '@/lib/domain/notify';
 import type { Store } from '@/lib/store/store';
 import { MessageGone } from '@/lib/telegram/client';
 
@@ -27,8 +25,8 @@ export interface RecomputeResult {
 }
 
 /**
- * Brings the «Ждёт вас» items in line with the current state and tells Telegram what changed.
- * Runs after every incoming event and once a minute; safe to run concurrently with itself.
+ * Brings the owner's signals (releases, reviews, metrics, the standard) in line with the current
+ * state and tells Telegram what changed. Runs every tick; safe to run concurrently with itself.
  */
 export async function recompute(
   store: Store,
@@ -37,20 +35,14 @@ export async function recompute(
   const { now, notifier, baseUrl } = deps;
   const result: RecomputeResult = { sent: 0, edited: 0, failed: 0 };
 
-  const [snap, settings, before, history] = await Promise.all([
-    store.loadSnapshot(now),
-    store.getSettings(),
-    store.loadItems(),
-    store.loadJobHistory(now),
-  ]);
+  const [snap, settings, before] = await Promise.all([store.loadSnapshot(), store.getSettings(), store.loadItems()]);
   const [docs, docsState] = await Promise.all([store.listDocs({ bodies: false }).catch(() => null), store.listDocsState().catch(() => null)]);
-  // The watchdog: work gone quiet. Without the docs it sees only the PRs.
+  // The watchdog: work gone quiet. Without the docs it has nothing to look at.
   const view = buildBacklogView(snap.projects, snap.repos, docs ?? [], now);
   const watch = watchAlerts(
     {
       tasks: view.projects.flatMap((p) => p.tasks),
       prs: snap.prs,
-      repos: snap.repos,
       standard: docs && docsState ? standardSummary(snap.projects, snap.repos, docsState, view) : null,
     },
     now,
@@ -67,28 +59,22 @@ export async function recompute(
   } catch {
     /* the board and Telegram go on without them */
   }
-  const launches = await store.listLaunches(new Date(now.getTime() - 2 * 86_400_000)).catch(() => []);
   // Right after a deploy the reviews table may not exist yet.
   const reviews = await store.listReviews({ status: 'new' }).catch(() => []);
   const releases = releaseAlerts((await loadReleases(store, snap, now)).summaries, now);
   await store.applyItemChanges(
     reconcileItems(
       before,
-      [...computeAttention(snap, now, settings), ...alerts, ...managerAlerts(launches, now), ...watch, ...reviewAlerts(reviews), ...releases],
+      [...alerts, ...watch, ...reviewAlerts(reviews), ...releases],
       now,
     ),
     now,
   );
 
-  const observed = observeLimit(snap.jobs, history, settings.observedMacosLimit, now);
-  if (observed !== settings.observedMacosLimit) await store.patchSettings({ observedMacosLimit: observed });
-
   const chatId = settings.telegramChatId;
   if (chatId === null) return result;
 
   const sections: DigestSection[] = [{ title: 'Цифры за вчера', lines: numbers }];
-  // The manager's part is worked out only for the morning digest: it reads the whole backlog.
-  if (isDigestDue(now, settings)) sections.push({ title: 'Менеджер', lines: await managerLines(store, now, snap.projects) });
   const plan = planNotifications(await store.loadItems(), snap.projects, now, settings, baseUrl, sections);
   let digestDelivered = !plan.actions.some((a) => a.type === 'send' && a.digest);
 
@@ -161,21 +147,4 @@ export async function recompute(
     }
   }
   return result;
-}
-
-/** The digest's manager lines: what it started in the last day, and what it proposes now. */
-async function managerLines(store: Store, now: Date, projects: { id: string; name: string }[]): Promise<string[]> {
-  try {
-    const { plan, mode } = await managerState(store, now);
-    const nameOf = (projectId: string | null, repo: string) => projects.find((p) => p.id === projectId)?.name ?? repo;
-    const lines = (await store.listLaunches(new Date(now.getTime() - 86_400_000)))
-      .filter((l) => l.status === 'started' && l.startedAt && now.getTime() - l.startedAt.getTime() < 86_400_000)
-      .map((l) => `Запущено: ${nameOf(l.projectId, l.repo)} — ${l.title}`);
-    if (mode === 'propose') {
-      for (const c of plan.candidates.filter((c) => !c.launch).slice(0, 3)) lines.push(`Предлагает: ${c.task.project} — ${c.task.title}`);
-    }
-    return lines;
-  } catch {
-    return [];
-  }
 }

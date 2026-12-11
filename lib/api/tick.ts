@@ -28,16 +28,17 @@ export interface TickDeps {
 }
 
 const MINUTE = 60_000;
-const RESYNC_EVERY_MIN = 14;
-const DOCS_EVERY_MIN = 30;
+/** Just under the hourly schedule, so a tick that comes a little early still re-reads. */
+const RESYNC_EVERY_MIN = 55;
+const DOCS_EVERY_MIN = 55;
 const EVENTS_KEPT_DAYS = 14;
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
- * Called once a minute. Recomputes every time (delayed notifications, expiring "работаю", the
- * morning digest), and about every quarter of an hour re-reads GitHub, which is what repairs any
- * webhook that never arrived.
+ * Called once an hour. Recomputes every time (notifications, the morning digest, the weekly report)
+ * and re-reads GitHub, which is what repairs any webhook that never arrived. Rare on purpose: every
+ * tick wakes the database, and a database that sleeps costs nothing.
  */
 export async function handleTick(req: Request, deps: TickDeps): Promise<Response> {
   if (!verifyBearer(req, deps.token)) return new Response(null, { status: 401 });
@@ -46,12 +47,12 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
   return res;
 }
 
-const HEARTBEAT_EVERY_MS = 60_000;
+const HEARTBEAT_EVERY_MS = 60 * MINUTE;
 
 /**
  * The tick that rides on ordinary traffic. GitHub's schedule is the intended clock, but it starts
- * late and skips beats, so every webhook, session report and open board also offers the service a
- * chance to tick — taken at most once a minute. Never throws: it runs after someone else's request.
+ * late and skips beats, so every webhook and open page also offers the service a chance to tick —
+ * taken at most once an hour. Never throws: it runs after someone else's request.
  */
 export async function tickIfDue(deps: Omit<TickDeps, 'token'>): Promise<boolean> {
   try {
@@ -87,7 +88,7 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
   } catch (err) {
     return Response.json({ migrate: message(err) }, { status: 500 });
   }
-  // Marked before the work: whoever arrives in the next minute should not start a second one.
+  // Marked before the work: whoever arrives in the meantime should not start a second one.
   await store.touchSource('heartbeat', now, true);
 
   if (!deps.github) {
@@ -98,7 +99,6 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
     if (now.getTime() - lastAttempt >= RESYNC_EVERY_MIN * MINUTE) {
       try {
         const { drift } = await deps.github.resync(store, now);
-        await store.adoptSessionsFromPrs();
         await store.touchSource('github_resync', now, true);
         out.resync = 'ok';
         // The first resync finds everything new; after that, finding old changes means the
@@ -150,7 +150,7 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
     }
   }
 
-  // App Store versions and TestFlight builds: every 30 minutes, a status only in the answer.
+  // App Store versions and TestFlight builds: every tick, a status only in the answer.
   if (deps.releases) {
     try {
       out.releases = await collectReleases(store, now, deps.releases);
@@ -161,7 +161,7 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
   }
 
   // What the repositories say about themselves (the project standard): the marked ones every
-  // tick, all of them every half an hour, which also repairs a push whose webhook never came. Last,
+  // tick, all of them every hour, which also repairs a push whose webhook never came. Last,
   // because the first read of many repositories is long and nothing above may wait for it.
   if (deps.github) {
     try {

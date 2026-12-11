@@ -1,9 +1,9 @@
 ---
-status: idea
+status: dropped
 type: chore
 priority: 3
 created: 2026-11-26
-updated: 2026-11-28
+updated: 2026-12-11
 ---
 # Обновить копии хука отчёта в репозиториях проектов
 
@@ -15,3 +15,6 @@ PR с одним этим файлом: сборки macOS приложений 
 Аудит 2026-11-28: копии обновлены PR в Tenra, Dalada, Platina и Baja.kz. Осталась DesignKit: её
 CI (`.github/scripts/ci_changes.py`) считает `.claude/` частью сборки и запустил бы задания macOS;
 сначала добавить `.claude/` в `NO_BUILD_DIRS`, затем обновить копию.
+
+Отменена 2026-12-11: учёт сессий и запросов ведёт Claude Duet, Warehouse его больше не делает
+(decisions/2026-12-11-product-focus.md).

@@ -1,27 +1,21 @@
 import { createSign } from 'node:crypto';
-import { registerRepo, saveJob, savePr, saveRun } from '@/lib/ingest/github';
+import { registerRepo, savePr } from '@/lib/ingest/github';
 import { docKindOf, parseDoc, type ProjectDoc } from '@/lib/domain/docs';
 import { STANDARD_REPO, blockState, pickRuns, type RepoStandard } from '@/lib/domain/standard';
 import type { ClosedTask } from '@/lib/domain/week';
 import type { DocsState, Store } from '@/lib/store/store';
 
 const API = 'https://api.github.com';
-const SESSION_TRAILER = /Claude-Session:\s*https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)/;
-const DAY = 24 * 3600_000;
 /** A change this recent may simply have its webhook still on the way. */
 const DRIFT_GRACE_MS = 5 * 60_000;
 
 export interface GithubApp {
-  /** Reads the truth from GitHub: open PRs and the last day of runs in every installed repository. */
   /**
-   * Returns `drift`: how many state changes it found that a webhook should have reported long ago
-   * (a stored-open PR that is closed, a stored-live run that is finished). Above zero means
-   * webhooks are not arriving.
+   * Reads the truth from GitHub: the open PRs of every installed repository, and the ones stored
+   * as open that GitHub no longer lists. Returns `drift`: how many PRs it found closed that a
+   * webhook should have reported long ago. Above zero means webhooks are not arriving.
    */
   resync(store: Store, now: Date): Promise<{ drift: number }>;
-  /** Fetches one PR in full: mergeable, and the session named in its commit trailers. */
-  enrichPr(store: Store, repo: string, number: number): Promise<void>;
-  cancelRun(repo: string, runId: number): Promise<void>;
   /** How many webhook deliveries GitHub could not hand over since `since`. */
   failedDeliveriesSince(since: Date): Promise<number>;
   /**
@@ -126,71 +120,19 @@ export function createGithubApp(config: {
     }
   }
 
-  async function tokenFor(repo: string): Promise<string> {
-    const inst = (await load()).find((i) => i.repos.some((r) => r.full_name === repo));
-    if (!inst) throw new Error(`Приложение GitHub не установлено на ${repo}`);
-    return inst.token;
-  }
-
   async function syncPr(store: Store, repo: string, number: number, token: string): Promise<void> {
-    const pr = await savePr(store, repo, await call<unknown>('GET', `/repos/${repo}/pulls/${number}`, token));
-    if (!pr || pr.state !== 'open') return;
-    // A PR can sit green for days; its runs are long out of the "last day" listing, and without
-    // them it would look unchecked. Ask for the runs of its head commit directly.
-    const runs = await call<{ workflow_runs: unknown[] }>(
-      'GET',
-      `/repos/${repo}/actions/runs?per_page=100&head_sha=${encodeURIComponent(pr.headSha)}`,
-      token,
-    );
-    for (const raw of runs.workflow_runs) await saveRun(store, repo, raw);
-    if (pr.sessionId) return;
-    const commits = await call<{ commit: { message: string } }[]>('GET', `/repos/${repo}/pulls/${number}/commits?per_page=100`, token);
-    for (const c of commits.slice().reverse()) {
-      const m = SESSION_TRAILER.exec(c.commit.message);
-      if (m?.[1]) {
-        await store.patchPr(repo, number, { sessionId: m[1] });
-        return;
-      }
-    }
-  }
-
-  async function syncRunJobs(store: Store, repo: string, runId: number, token: string, now: Date): Promise<void> {
-    const jobs = await call<{ jobs: unknown[] }>('GET', `/repos/${repo}/actions/runs/${runId}/jobs?per_page=100`, token);
-    for (const j of jobs.jobs) await saveJob(store, repo, j, now);
+    await savePr(store, repo, await call<unknown>('GET', `/repos/${repo}/pulls/${number}`, token));
   }
 
   async function syncRepo(store: Store, info: RepoInfo, token: string, now: Date): Promise<number> {
     const repo = info.full_name;
     await registerRepo(store, info);
-    const before = await store.loadSnapshot(now);
+    const before = await store.loadSnapshot();
 
     const open = await call<{ number: number }[]>('GET', `/repos/${repo}/pulls?state=open&per_page=100`, token);
     const openNumbers = new Set(open.map((p) => p.number));
     const vanished = before.prs.filter((p) => p.repo === repo && !openNumbers.has(p.number)).map((p) => p.number);
     for (const number of [...openNumbers, ...vanished]) await syncPr(store, repo, number, token);
-
-    const since = new Date(now.getTime() - DAY).toISOString();
-    const listed = await call<{ workflow_runs: { id: number }[] }>(
-      'GET',
-      `/repos/${repo}/actions/runs?per_page=100&created=${encodeURIComponent(`>=${since}`)}`,
-      token,
-    );
-    const seen = new Set<number>();
-    for (const raw of listed.workflow_runs) {
-      seen.add(raw.id);
-      const run = await saveRun(store, repo, raw);
-      if (run && run.status !== 'completed') await syncRunJobs(store, repo, run.id, token, now);
-    }
-    // Runs and jobs the service still believes are going, but GitHub did not list: ask about each.
-    const liveRuns = new Set([
-      ...before.runs.filter((r) => r.repo === repo && r.status !== 'completed').map((r) => r.id),
-      ...before.jobs.filter((j) => j.repo === repo).map((j) => j.runId),
-    ]);
-    for (const id of liveRuns) {
-      if (!seen.has(id)) await saveRun(store, repo, await call<unknown>('GET', `/repos/${repo}/actions/runs/${id}`, token));
-      const now2 = await store.getRun(id);
-      if (!seen.has(id) || now2?.status === 'completed') await syncRunJobs(store, repo, id, token, now);
-    }
 
     // What changed long enough ago that a webhook should already have said so?
     const old = (d: Date | null | undefined) => !!d && now.getTime() - d.getTime() > DRIFT_GRACE_MS;
@@ -198,11 +140,6 @@ export function createGithubApp(config: {
     for (const number of vanished) {
       const pr = await store.getPr(repo, number);
       if (pr && pr.state !== 'open' && old(pr.updatedAt)) drift++;
-    }
-    for (const r of before.runs) {
-      if (r.repo !== repo || r.status === 'completed') continue;
-      const after = await store.getRun(r.id);
-      if (after?.status === 'completed' && old(after.completedAt)) drift++;
     }
     return drift;
   }
@@ -353,14 +290,6 @@ export function createGithubApp(config: {
       }
       if (failures.length > 0) throw new Error(failures.join('; '));
       return { drift };
-    },
-
-    async enrichPr(store, repo, number) {
-      await syncPr(store, repo, number, await tokenFor(repo));
-    },
-
-    async cancelRun(repo, runId) {
-      await call<void>('POST', `/repos/${repo}/actions/runs/${runId}/cancel`, await tokenFor(repo));
     },
 
     async failedDeliveriesSince(since) {
