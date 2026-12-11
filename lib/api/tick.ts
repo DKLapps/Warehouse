@@ -2,6 +2,7 @@ import { verifyBearer } from '@/lib/auth/bearer';
 import type { GithubApp } from '@/lib/github/app';
 import { collectMetrics, type MetricClients } from '@/lib/metrics/collect';
 import { collectReleases, type ReleasesClient } from '@/lib/metrics/releases';
+import { collectRatings, type LookupRatings } from '@/lib/metrics/ratings';
 import { collectReviews, type FetchReviews } from '@/lib/metrics/reviews';
 import type { RecomputeResult } from '@/lib/recompute';
 import type { Store } from '@/lib/store/store';
@@ -25,6 +26,8 @@ export interface TickDeps {
   reviews?: FetchReviews;
   /** App Store versions and TestFlight builds, with the same key; absent, releases are not read. */
   releases?: ReleasesClient;
+  /** App ratings per country from Apple's public lookup (no key); absent, ratings are not read. */
+  ratings?: LookupRatings;
 }
 
 const MINUTE = 60_000;
@@ -75,6 +78,7 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
     metrics: Record<string, string> | string;
     reviews?: string;
     releases?: string;
+    ratings?: string;
   } = {
     resync: 'skipped',
     recompute: 'not run',
@@ -157,6 +161,16 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
     } catch (err) {
       out.releases = message(err);
       await store.touchSource('appstore_releases', now, false, out.releases.slice(0, 300)).catch(() => {});
+    }
+  }
+
+  // App ratings: a few countries a tick until every storefront is read today, a status only.
+  if (deps.ratings) {
+    try {
+      out.ratings = await collectRatings(store, now, deps.ratings);
+    } catch (err) {
+      out.ratings = message(err);
+      await store.touchSource('appstore_ratings', now, false, out.ratings.slice(0, 300)).catch(() => {});
     }
   }
 

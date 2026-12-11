@@ -71,6 +71,11 @@ pnpm build
 - Обратная связь (`lib/domain/feedback.ts`, сбор `lib/metrics/reviews.ts`): тик раз в 6 часов
   читает отзывы App Store приложений из паспортов ключом `ASC_*` (`docs/setup.md`, «Отзывы и выпуски») в
   таблицу `reviews`; новый отзыв на 1–2 звезды — заметка `review_low`. В ответе тика только статус.
+- Оценки (`lib/domain/ratings.ts`, сбор `lib/metrics/ratings.ts`): App Store Connect их не отдаёт, их
+  берёт публичный `itunes.apple.com/lookup` без ключа, страна за запрос, все приложения команды
+  (`apps`) разом; тик читает 15 стран, каждая страна раз в сутки (лимит Apple ~20 запросов в
+  минуту). Хранятся днями в `metric_days` с источником `appstore_ratings` и приложением
+  `<id>@<страна>`; `loadMetricDays` их не отдаёт. Страница «Отзывы», в ответе тика только статус.
 - Выпуски (`lib/domain/releases.ts`, сбор `lib/metrics/releases.ts`): каждый тик читает тем
   же ключом приложения команды, их версии App Store и сборки TestFlight в `apps`, `app_versions`,
   `app_builds`; `state_since` — когда сервис увидел состояние версии (у прочитанного в первый раз —

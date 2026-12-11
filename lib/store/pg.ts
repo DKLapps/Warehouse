@@ -16,6 +16,7 @@ import type { AppBuild, AppRecord, AppVersion } from '@/lib/domain/releases';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
 import type { RepoStandard } from '@/lib/domain/standard';
 import type { MetricDay, MetricName, MetricRead, MetricSource } from '@/lib/domain/metrics';
+import { RATINGS_SOURCE, ratingDays, type Rating } from '@/lib/domain/ratings';
 
 /** The one thing the store needs from a Postgres driver. */
 export interface Sql {
@@ -223,7 +224,7 @@ export class PgStore implements Store {
   async loadMetricDays(from: string): Promise<MetricDay[]> {
     const rows = await this.sql.query(
       `select app, source, metric, to_char(day, 'YYYY-MM-DD') as day, value::text as value, unit
-         from metric_days where day >= $1::date order by day, app, source, metric`,
+         from metric_days where day >= $1::date and source <> '${RATINGS_SOURCE}' order by day, app, source, metric`,
       [from],
     );
     return rows.map((r) => ({
@@ -234,6 +235,47 @@ export class PgStore implements Store {
       value: Number(r.value),
       unit: String(r.unit),
     }));
+  }
+
+  async saveRatings(ratings: Rating[], countries: string[], day: string, at: Date): Promise<void> {
+    await this.upsertMetricDays(ratingDays(ratings, day) as MetricDay[]);
+    await this.sql.query(
+      `insert into metric_reads (source, day, complete, read_at)
+       select '${RATINGS_SOURCE}:' || c, $2::date, true, $3::timestamptz from jsonb_array_elements_text($1::text::jsonb) as c
+       on conflict (source, day) do update set complete = true, read_at = excluded.read_at`,
+      [JSON.stringify([...new Set(countries)]), day, ts(at)],
+    );
+  }
+
+  async loadRatings(): Promise<Rating[]> {
+    // The latest day of each app in each country; a country read later without the app (nobody
+    // rated it there any more) cannot happen: Apple does not take ratings back.
+    const rows = await this.sql.query(
+      `select distinct on (app, metric) app, metric, value::text as value
+         from metric_days where source = '${RATINGS_SOURCE}' order by app, metric, day desc`,
+    );
+    const by = new Map<string, { average?: number; count?: number }>();
+    for (const r of rows) {
+      const key = String(r.app);
+      const e = by.get(key) ?? {};
+      if (r.metric === 'rating_avg') e.average = Number(r.value);
+      if (r.metric === 'rating_count') e.count = Number(r.value);
+      by.set(key, e);
+    }
+    const out: Rating[] = [];
+    for (const [key, e] of by) {
+      const [app, country] = key.split('@');
+      if (app && country && e.average !== undefined && e.count !== undefined) out.push({ app, country, average: e.average, count: e.count });
+    }
+    return out;
+  }
+
+  async ratingCountriesReadOn(day: string): Promise<Set<string>> {
+    const rows = await this.sql.query(
+      `select substr(source, ${RATINGS_SOURCE.length + 2}) as country from metric_reads where source like '${RATINGS_SOURCE}:%' and day = $1::date`,
+      [day],
+    );
+    return new Set(rows.map((r) => String(r.country)));
   }
 
   async loadMetricReads(source: string): Promise<MetricRead[]> {

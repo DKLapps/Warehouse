@@ -337,3 +337,14 @@ describe('tick reads App Store releases', () => {
     expect(await store.listAppVersions()).toHaveLength(1);
   });
 });
+
+describe('tick reads app ratings', () => {
+  it('answers with a status, never a number', async () => {
+    await store.saveApps([{ id: '77', name: 'App', bundleId: null, projectId: null }], NOW);
+    const ratings = async (apps: string[], country: string) => (country === 'us' ? [{ app: apps[0]!, country, average: 4.987, count: 31337 }] : []);
+    const body = await (await tick({ ratings })).json();
+    expect(body.ratings).toBe('ok');
+    expect(JSON.stringify(body)).not.toContain('31337');
+    expect(await store.loadRatings()).toEqual([{ app: '77', country: 'us', average: 4.987, count: 31337 }]);
+  });
+});

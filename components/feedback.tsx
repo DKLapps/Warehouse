@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import type { FeedbackResponse } from '@/lib/api/feedback';
 import { reviewPrompt, type ReviewStatus } from '@/lib/domain/feedback';
+import { plural } from './format';
 import { HandOffText, useHandOff } from './hand-off';
 import { Chip, EmptyRow, Notice, Page, Pill, Rows, Section, SmallButton } from './page';
 import { Skeleton } from './ui/skeleton';
@@ -99,6 +100,7 @@ export function Feedback() {
               </>
             )}
           </div>
+          <Ratings ratings={data.ratings} nameOf={nameOf} />
           {notice && <HandOffText notice={notice} testid="feedback-notice" className="text-sm text-muted-foreground" />}
           <Section title={all ? 'Все отзывы' : 'Новые отзывы'} aside={src?.lastOkAt ? `прочитаны ${when(src.lastOkAt)}` : undefined}>
             {shown.length === 0 ? (
@@ -137,5 +139,69 @@ export function Feedback() {
         </>
       )}
     </Page>
+  );
+}
+
+const TOP_COUNTRIES = 5;
+const countryName = (() => {
+  let names: Intl.DisplayNames | null = null;
+  try {
+    names = new Intl.DisplayNames(['ru'], { type: 'region' });
+  } catch {
+    names = null;
+  }
+  return (code: string) => names?.of(code.toUpperCase()) ?? code.toUpperCase();
+})();
+const stars1 = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const tone = (n: number) => (n < 3 ? 'text-destructive' : n < 4 ? 'text-warning' : 'text-success');
+
+/** Each app's stars: over all countries, and the countries with most ratings, the rest on request. */
+function Ratings({ ratings, nameOf }: { ratings: FeedbackResponse['ratings'] | undefined; nameOf: (id: string | null) => string }) {
+  const [open, setOpen] = useState<string | null>(null);
+  if (!ratings || ratings.apps.length === 0) return null;
+  return (
+    <Section title="Оценки" aside={ratings.readAt ? `прочитаны ${when(ratings.readAt)}` : 'ещё не прочитаны'}>
+      <Rows>
+        {ratings.apps.map((a) => {
+          const all = open === a.app;
+          const shown = all ? a.countries : a.countries.slice(0, TOP_COUNTRIES);
+          return (
+            <li key={a.app} className="flex flex-col gap-2 px-3 py-3 text-sm" data-testid="rating-app">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="font-medium">{a.name}</span>
+                {a.projectId && nameOf(a.projectId) !== a.name && <Chip>{nameOf(a.projectId)}</Chip>}
+                {a.average === null ? (
+                  <span className="text-muted-foreground">оценок нет</span>
+                ) : (
+                  <>
+                    <span className={`tabular-nums font-medium ${tone(a.average)}`} data-testid="rating-average">
+                      ★ {stars1(a.average)}
+                    </span>
+                    <span className="text-muted-foreground">{plural(a.count, ['оценка', 'оценки', 'оценок'])}</span>
+                  </>
+                )}
+              </div>
+              {shown.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5" aria-label={`Оценки ${a.name} по странам`}>
+                  {shown.map((c) => (
+                    <li key={c.country} className="rounded-md border px-2 py-0.5 text-xs" data-testid="rating-country">
+                      {countryName(c.country)} <span className={`tabular-nums ${tone(c.average)}`}>★ {stars1(c.average)}</span>{' '}
+                      <span className="tabular-nums text-muted-foreground">· {c.count}</span>
+                    </li>
+                  ))}
+                  {a.countries.length > TOP_COUNTRIES && (
+                    <li>
+                      <SmallButton variant="ghost" aria-expanded={all} onClick={() => setOpen(all ? null : a.app)}>
+                        {all ? 'Свернуть' : `Все страны: ${a.countries.length}`}
+                      </SmallButton>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </Rows>
+    </Section>
   );
 }

@@ -3,6 +3,7 @@ import type { ClosedTask } from '@/lib/domain/week';
 import type { Review, ReviewStatus } from '@/lib/domain/feedback';
 import type { AppBuild, AppRecord, AppVersion } from '@/lib/domain/releases';
 import type { MetricDay, MetricRead, MetricSource } from '@/lib/domain/metrics';
+import type { Rating } from '@/lib/domain/ratings';
 import type { DesiredItem } from '@/lib/domain/attention';
 import type { ItemChanges, ItemPatch, StoredItem } from '@/lib/domain/items';
 import type { ProjectDoc } from '@/lib/domain/docs';
@@ -17,6 +18,7 @@ export type SourceName =
   | 'actions_schedule'
   | 'appstore_reviews'
   | 'appstore_releases'
+  | 'appstore_ratings'
   | MetricSource;
 
 export interface SourceHealth {
@@ -126,8 +128,14 @@ export interface Store {
   touchSource(source: SourceName, at: Date, ok: boolean, note?: string | null): Promise<void>;
   /** Writes days of metrics; a day already stored for the same app, source and metric is replaced. */
   upsertMetricDays(rows: MetricDay[]): Promise<void>;
-  /** Every stored day from `from` (YYYY-MM-DD) on. */
+  /** Every stored day from `from` (YYYY-MM-DD) on, ratings aside. */
   loadMetricDays(from: string): Promise<MetricDay[]>;
+  /** Writes the ratings read on `day` and marks their countries read that day, rated or not. */
+  saveRatings(ratings: Rating[], countries: string[], day: string, at: Date): Promise<void>;
+  /** The latest rating of each app in each country. */
+  loadRatings(): Promise<Rating[]>;
+  /** The countries whose ratings were read on `day`. */
+  ratingCountriesReadOn(day: string): Promise<Set<string>>;
   /** The days a source has read (`revenuecat:<key>` per RevenueCat key), oldest first. */
   loadMetricReads(source: string): Promise<MetricRead[]>;
   markMetricReads(source: string, days: string[], complete: boolean, at: Date): Promise<void>;

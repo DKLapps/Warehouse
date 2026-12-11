@@ -22,6 +22,16 @@ const FEEDBACK: FeedbackResponse = {
     { id: 'p-dalada', name: 'Dalada', repos: ['dkicekeeper/Dalada'] },
   ],
   source: { configured: true, lastOkAt: '2026-12-08T06:00:00.000Z', lastErrorAt: null, note: null },
+  ratings: {
+    readAt: '2026-12-08T06:00:00.000Z',
+    apps: [
+      {
+        app: '1', name: 'Tenra', projectId: 'p-tenra', average: 4.62, count: 128,
+        countries: ['kz', 'ru', 'us', 'de', 'uz', 'kg', 'by'].map((country, i) => ({ country, average: i === 6 ? 2.5 : 4.7, count: 40 - i * 5 })),
+      },
+      { app: '2', name: 'Dalada', projectId: 'p-dalada', average: null, count: 0, countries: [] },
+    ],
+  },
 };
 
 let browser: Browser;
@@ -113,5 +123,21 @@ describe('feedback', () => {
     const { page } = await signedIn({ width: 1280, height: 900 }, refused);
     await page.goto(`${BASE}/feedback`);
     expect(await page.getByTestId('feedback-source').innerText()).toContain('Customer Support');
+  });
+
+  it('shows each app’s stars, the countries with most ratings and the rest on request', async () => {
+    const { page } = await signedIn({ width: 390, height: 844 }, { ...FEEDBACK, reviews: [] });
+    await page.goto(`${BASE}/feedback`);
+    const tenra = page.getByTestId('rating-app').first();
+    await tenra.waitFor();
+    expect(await tenra.getByTestId('rating-average').innerText()).toBe('★ 4,6');
+    expect(await tenra.innerText()).toContain('128 оценок');
+    expect(await tenra.getByTestId('rating-country').count()).toBe(5);
+    expect(await tenra.getByTestId('rating-country').first().innerText()).toContain('Казахстан');
+    await tenra.getByRole('button', { name: 'Все страны: 7' }).click();
+    expect(await tenra.getByTestId('rating-country').count()).toBe(7);
+    expect(await page.getByTestId('rating-app').nth(1).innerText()).toContain('оценок нет');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/feedback-ratings.png`, fullPage: true });
   });
 });

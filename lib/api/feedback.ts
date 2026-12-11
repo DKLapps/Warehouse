@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Review } from '@/lib/domain/feedback';
+import { summarizeRatings, type AppRatings } from '@/lib/domain/ratings';
 import type { Store } from '@/lib/store/store';
 
 export interface FeedbackDeps {
@@ -14,6 +15,8 @@ export interface FeedbackResponse {
   reviews: (Omit<Review, 'createdAt'> & { createdAt: string })[];
   projects: { id: string; name: string; repos: string[] }[];
   source: { configured: boolean; lastOkAt: string | null; lastErrorAt: string | null; note: string | null };
+  /** Stars per app, over all countries and per country; when they were last read. */
+  ratings: { apps: AppRatings[]; readAt: string | null };
 }
 
 const empty = (status: number) => new Response(null, { status });
@@ -23,7 +26,13 @@ export async function handleFeedback(deps: FeedbackDeps): Promise<Response> {
   if (!(await deps.isOwner())) return empty(401);
   const { store } = deps;
   // Right after a deploy the table may not exist yet (the tick creates it): the page still opens.
-  const [snap, reviews, sources] = await Promise.all([store.loadSnapshot(), store.listReviews().catch(() => []), store.getSources()]);
+  const [snap, reviews, sources, ratings, apps] = await Promise.all([
+    store.loadSnapshot(),
+    store.listReviews().catch(() => []),
+    store.getSources(),
+    store.loadRatings().catch(() => []),
+    store.listApps().catch(() => []),
+  ]);
   const h = sources.find((s) => s.source === 'appstore_reviews');
   const body: FeedbackResponse = {
     reviews: reviews.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
@@ -33,6 +42,10 @@ export async function handleFeedback(deps: FeedbackDeps): Promise<Response> {
       lastOkAt: h?.lastOkAt?.toISOString() ?? null,
       lastErrorAt: h?.lastErrorAt?.toISOString() ?? null,
       note: h?.note ?? null,
+    },
+    ratings: {
+      apps: summarizeRatings(ratings, apps),
+      readAt: sources.find((s) => s.source === 'appstore_ratings')?.lastOkAt?.toISOString() ?? null,
     },
   };
   return Response.json(body, { headers: { 'cache-control': 'no-store' } });
