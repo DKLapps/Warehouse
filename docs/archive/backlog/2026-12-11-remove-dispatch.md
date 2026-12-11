@@ -6,7 +6,7 @@ size: l
 created: 2026-12-11
 updated: 2026-12-11
 plan: plans/2026-12-11-product-focus.md
-pr: PRNUM
+pr: 36
 ---
 # Убрать из Warehouse диспетчерскую
 
