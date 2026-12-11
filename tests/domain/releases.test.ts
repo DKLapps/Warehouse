@@ -12,6 +12,7 @@ import {
   type AppBuild,
   type AppRecord,
   type AppVersion,
+  shortAppNames,
 } from '@/lib/domain/releases';
 import type { PullRequest } from '@/lib/domain/types';
 
@@ -102,6 +103,32 @@ describe('matchApps', () => {
   });
 });
 
+describe('shortAppNames', () => {
+  it('names a project’s only app after the project, and each of several by its name up to the first «:», «.», «–» or «—»', () => {
+    const names = shortAppNames(
+      [
+        app({ name: 'Tenra: Budget, Expense Tracker' }),
+        app({ id: '200', name: 'Paws World. Cat Match 3', projectId: 'p-platina' }),
+        app({ id: '201', name: 'Paws Lite – Puzzle', projectId: 'p-platina' }),
+        app({ id: '202', name: 'Paws — Pro', projectId: 'p-platina' }),
+        app({ id: '203', name: 'Paws: Kids', projectId: 'p-platina' }),
+        app({ id: '204', name: ': Odd', projectId: 'p-platina' }),
+        app({ id: '900', name: 'Stray: Thing', projectId: null }),
+      ],
+      projects,
+    );
+    expect(Object.fromEntries(names)).toEqual({
+      '100': 'Tenra',
+      '200': 'Paws World',
+      '201': 'Paws Lite',
+      '202': 'Paws',
+      '203': 'Paws',
+      '204': ': Odd',
+      '900': 'Stray',
+    });
+  });
+});
+
 describe('releaseSummaries', () => {
   it('names the live version, the one on its way and the newest build, with the PRs merged since', () => {
     const [s] = releaseSummaries(
@@ -110,9 +137,10 @@ describe('releaseSummaries', () => {
       [build({ id: 'b2', number: '44', version: '1.5', uploadedAt: ago(4) }), build(), build({ id: 'b3', number: '45', version: '1.5', uploadedAt: ago(1), expired: true })],
       [pr(1, 35), pr(2, 10), pr(3, 2), pr(4, 1, 'dkicekeeper/Platina')],
       repos,
+      projects,
     );
     expect(s).toMatchObject({
-      app: { id: '100', name: 'Tenra' },
+      app: { id: '100', name: 'Tenra', label: 'Tenra' },
       projectId: 'p-tenra',
       live: { id: 'v1', version: '1.4', buildUploadedAt: ago(30) },
       pending: { id: 'v2', version: '1.5', state: 'WAITING_FOR_REVIEW', label: 'ждёт проверки' },
@@ -123,23 +151,26 @@ describe('releaseSummaries', () => {
   });
 
   it('has no live version before the first release and no PR count without a date', () => {
-    const [s] = releaseSummaries([app({ id: '200', name: 'Platina', projectId: 'p-platina' })], [], [], [pr(4, 1, 'dkicekeeper/Platina')], repos);
+    const [s] = releaseSummaries([app({ id: '200', name: 'Platina', projectId: 'p-platina' })], [], [], [pr(4, 1, 'dkicekeeper/Platina')], repos, projects);
     expect(s).toMatchObject({ live: null, pending: null, build: null, prsSinceLive: null, prsSinceBuild: null });
   });
 
   it('forgets a version once a newer one is live', () => {
-    const [s] = releaseSummaries([app()], [version({ id: 'v2', version: '1.5', createdAt: ago(3) }), version({ state: 'REPLACED_WITH_NEW_VERSION' })], [], [], repos);
+    const [s] = releaseSummaries([app()], [version({ id: 'v2', version: '1.5', createdAt: ago(3) }), version({ state: 'REPLACED_WITH_NEW_VERSION' })], [], [], repos, projects);
     expect(s?.live?.version).toBe('1.5');
     expect(s?.pending).toBeNull();
   });
 });
 
 describe('releaseAlerts', () => {
-  const alerts = (versions: AppVersion[], builds: AppBuild[], prs: PullRequest[] = []) =>
-    releaseAlerts(releaseSummaries([app()], versions, builds, prs, repos), NOW);
+  const alerts = (versions: AppVersion[], builds: AppBuild[], prs: PullRequest[] = [], a = app({ name: 'Tenra: Budget, Expense Tracker' })) =>
+    releaseAlerts(releaseSummaries([a], versions, builds, prs, repos, projects), NOW);
 
   it('asks the owner about a rejected version and an approved one waiting for release', () => {
     const rejected = alerts([version({ id: 'v2', version: '1.5', state: 'REJECTED', createdAt: ago(2) }), version()], [build()]);
+    expect(
+      alerts([version({ id: 'v2', version: '1.0', state: 'REJECTED', createdAt: ago(2) })], [], [], app({ name: 'Paws World. Cat Match 3', projectId: 'p-dk' }))[0]?.text,
+    ).toBe('Apple отклонил DesignKit 1.0');
     expect(rejected).toEqual([
       expect.objectContaining({ key: 'release:v2:rejected', kind: 'release_rejected', level: 'request', projectId: 'p-tenra', text: 'Apple отклонил Tenra 1.5' }),
     ]);
@@ -177,7 +208,7 @@ describe('weekReleaseLines', () => {
   it('names what reached the App Store, went to Apple or came back, and the builds of the week', () => {
     const from = ago(7);
     const lines = weekReleaseLines(
-      [app()],
+      [app({ name: 'Tenra: Budget, Expense Tracker' })],
       [
         version({ id: 'v3', version: '1.6', state: 'WAITING_FOR_REVIEW', stateSince: ago(1) }),
         version({ id: 'v2', version: '1.5', state: 'READY_FOR_SALE', stateSince: ago(2) }),
@@ -186,6 +217,7 @@ describe('weekReleaseLines', () => {
       [build({ id: 'b3', number: '46', version: '1.6', uploadedAt: ago(1) }), build({ id: 'b2', number: '45', version: '1.5', uploadedAt: ago(6) }), build()],
       from,
       NOW,
+      projects,
     );
     expect(lines).toEqual({ 'p-tenra': ['вышла в App Store: Tenra 1.5', 'отправлена в Apple: Tenra 1.6', 'TestFlight: 2 сборки, последняя 1.6 (46)'] });
   });
@@ -194,11 +226,12 @@ describe('weekReleaseLines', () => {
 describe('releaseBoard', () => {
   it('turns each project’s apps into plain rows with ages in days', () => {
     const summaries = releaseSummaries(
-      [app(), app({ id: '900', name: 'Stray', projectId: null })],
+      [app({ name: 'Tenra: Budget' }), app({ id: '900', name: 'Stray', projectId: null })],
       [version({ id: 'v2', version: '1.5', state: 'REJECTED', createdAt: ago(3), stateSince: ago(1) }), version()],
       [build({ id: 'b2', number: '44', version: '1.5', uploadedAt: ago(4), expiresAt: new Date(NOW.getTime() + 2.5 * DAY) })],
       [pr(1, 2)],
       repos,
+      projects,
     );
     expect(releaseBoard(summaries, NOW)).toEqual({
       'p-tenra': [
