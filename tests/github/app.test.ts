@@ -142,3 +142,51 @@ describe('actions', () => {
     expect(await app().failedDeliveriesSince(minutesAgo(60))).toBe(2);
   });
 });
+
+describe('webhook buffer', () => {
+  const delivery = (id: number, minutes: number, status_code: number, event = 'pull_request') => ({
+    id,
+    guid: `g-${id}`,
+    delivered_at: minutesAgo(minutes).toISOString(),
+    status_code,
+    event,
+  });
+  /** The log in pages of two, newest first, with GitHub's cursor in the Link header. */
+  const paged = (all: ReturnType<typeof delivery>[]) => (call: Call) => {
+    const cursor = Number(new URL(`https://x${call.path}`).searchParams.get('cursor') ?? 0);
+    const page = all.slice(cursor, cursor + 2);
+    const next = cursor + 2 < all.length ? `<https://api.github.com/app/hook/deliveries?per_page=100&cursor=${cursor + 2}>; rel="next"` : null;
+    return new Response(JSON.stringify(page), { status: 200, headers: next ? { link: next } : {} });
+  };
+
+  it('flushedSince finds a delivery answered 201 in the window, on a later page too', async () => {
+    routes['GET /app/hook/deliveries'] = paged([delivery(5, 1, 202), delivery(4, 5, 200), delivery(3, 20, 201), delivery(2, 90, 201)]);
+    expect(await app().flushedSince(minutesAgo(60))).toBe(true);
+  });
+
+  it('flushedSince stops at the window and says no when the last 201 is older', async () => {
+    routes['GET /app/hook/deliveries'] = paged([delivery(5, 1, 202), delivery(4, 5, 200), delivery(3, 70, 202), delivery(2, 90, 201)]);
+    expect(await app().flushedSince(minutesAgo(60))).toBe(false);
+    // The page that already reaches past the window is the last one read.
+    expect(calls.filter((c) => c.path.startsWith('/app/hook/deliveries'))).toHaveLength(2);
+  });
+
+  it('bufferedSince reads back the deliveries answered 202, oldest first, with their payloads', async () => {
+    routes['GET /app/hook/deliveries'] = paged([
+      delivery(6, 1, 202, 'push'),
+      delivery(5, 5, 200, 'check_run'),
+      delivery(4, 10, 201),
+      delivery(3, 30, 202),
+      delivery(2, 90, 202),
+    ]);
+    routes['GET /app/hook/deliveries/6'] = () => ({ id: 6, request: { payload: { ref: 'refs/heads/main' } } });
+    routes['GET /app/hook/deliveries/3'] = () => ({ id: 3, request: { payload: { action: 'closed' } } });
+    const got = await app().bufferedSince(minutesAgo(60));
+    expect(got).toEqual([
+      { guid: 'g-3', event: 'pull_request', deliveredAt: minutesAgo(30), payload: { action: 'closed' } },
+      { guid: 'g-6', event: 'push', deliveredAt: minutesAgo(1), payload: { ref: 'refs/heads/main' } },
+    ]);
+    expect(calls.some((c) => c.path.startsWith('/app/hook/deliveries/2'))).toBe(false);
+    expect(calls.filter((c) => c.path.startsWith('/app/hook/deliveries')).every((c) => c.auth !== 'Bearer ghs_inst')).toBe(true);
+  });
+});

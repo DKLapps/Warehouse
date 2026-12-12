@@ -4,6 +4,7 @@ import { docKindOf, parseDoc, type ProjectDoc } from '@/lib/domain/docs';
 import { STANDARD_REPO, blockState, pickRuns, type RepoStandard } from '@/lib/domain/standard';
 import type { ClosedTask } from '@/lib/domain/week';
 import type { DocsState, Store } from '@/lib/store/store';
+import { BUFFERED, FLUSHED, type BufferedDelivery } from '@/lib/github/buffer';
 
 const API = 'https://api.github.com';
 /** A change this recent may simply have its webhook still on the way. */
@@ -18,6 +19,10 @@ export interface GithubApp {
   resync(store: Store, now: Date): Promise<{ drift: number }>;
   /** How many webhook deliveries GitHub could not hand over since `since`. */
   failedDeliveriesSince(since: Date): Promise<number>;
+  /** Whether a delivery since `since` was answered 201: written at once, with a drain after it. */
+  flushedSince(since: Date): Promise<boolean>;
+  /** The deliveries since `since` that were answered 202 and wait in GitHub's log, oldest first. */
+  bufferedSince(since: Date): Promise<BufferedDelivery[]>;
   /**
    * Reads what repositories say about themselves by the project standard (docs/project.md,
    * backlog, plans, decisions) from their default branch: the ones marked for a read, or all of
@@ -39,6 +44,17 @@ interface RepoInfo {
   name?: string;
   default_branch?: string;
 }
+
+/** One entry of the app's delivery log. */
+interface HookDelivery {
+  id: number;
+  guid: string;
+  delivered_at: string;
+  status_code: number;
+  event: string;
+}
+/** Pages of the delivery log read at most, from the newest: a hundred deliveries each. */
+const LOG_PAGES = 20;
 
 const b64 = (v: string | Buffer) => Buffer.from(v).toString('base64url');
 
@@ -71,7 +87,7 @@ export function createGithubApp(config: {
     return `${head}.${claims}.${b64(signature)}`;
   }
 
-  async function call<T>(method: string, path: string, token: string): Promise<T> {
+  async function request(method: string, path: string, token: string): Promise<Response> {
     const res = await fetchImpl(`${API}${path}`, {
       method,
       headers: {
@@ -91,8 +107,35 @@ export function createGithubApp(config: {
       }
       throw new GithubError(`GitHub ${method} ${path.split('?')[0]} → ${res.status} ${message}`.trim(), res.status);
     }
+    return res;
+  }
+
+  async function call<T>(method: string, path: string, token: string): Promise<T> {
+    const res = await request(method, path, token);
     if (res.status === 204 || res.status === 202) return undefined as T;
     return (await res.json()) as T;
+  }
+
+  /**
+   * The app's delivery log from the newest back to `since`, a page at a time; stops early once
+   * `enough` says so. GitHub pages it with a cursor in the Link header.
+   */
+  async function deliveriesSince(since: Date, enough: (d: HookDelivery) => boolean = () => false): Promise<HookDelivery[]> {
+    const token = jwt();
+    const out: HookDelivery[] = [];
+    let path: string | null = '/app/hook/deliveries?per_page=100';
+    for (let page = 0; path && page < LOG_PAGES; page++) {
+      const res = await request('GET', path, token);
+      const list = (await res.json()) as HookDelivery[];
+      for (const d of list) {
+        if (new Date(d.delivered_at).getTime() < since.getTime()) return out;
+        out.push(d);
+        if (enough(d)) return out;
+      }
+      const next = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('link') ?? '')?.[1];
+      path = next?.startsWith(API) ? next.slice(API.length) : null;
+    }
+    return out;
   }
 
   /** Installations with a live token and their repositories. Tokens last an hour; reuse them. */
@@ -290,6 +333,21 @@ export function createGithubApp(config: {
       }
       if (failures.length > 0) throw new Error(failures.join('; '));
       return { drift };
+    },
+
+    async flushedSince(since) {
+      return (await deliveriesSince(since, (d) => d.status_code === FLUSHED)).some((d) => d.status_code === FLUSHED);
+    },
+
+    async bufferedSince(since) {
+      const token = jwt();
+      const waiting = (await deliveriesSince(since)).filter((d) => d.status_code === BUFFERED).reverse();
+      const out: BufferedDelivery[] = [];
+      for (const d of waiting) {
+        const full = await call<{ request?: { payload?: unknown } }>('GET', `/app/hook/deliveries/${d.id}`, token);
+        out.push({ guid: d.guid, event: d.event, deliveredAt: new Date(d.delivered_at), payload: full.request?.payload ?? null });
+      }
+      return out;
     },
 
     async failedDeliveriesSince(since) {
