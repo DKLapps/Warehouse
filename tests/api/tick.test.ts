@@ -14,6 +14,7 @@ let drift: number;
 let migrations: string[];
 let docsError: string | null;
 let docsLog: string[];
+let drains: Date[];
 
 beforeEach(async () => {
   ({ store } = await testStore());
@@ -27,6 +28,11 @@ beforeEach(async () => {
       return { drift };
     },
     failedDeliveriesSince: async () => failedDeliveries,
+    flushedSince: async () => true,
+    bufferedSince: async (since) => {
+      drains.push(since);
+      return [];
+    },
     syncDocs: async (_store, _now, opts) => {
       docsLog.push(opts?.all ? 'docs:all' : 'docs');
       if (docsError) throw new Error(docsError);
@@ -35,6 +41,7 @@ beforeEach(async () => {
   };
   docsError = null;
   docsLog = [];
+  drains = [];
 });
 
 const post = (auth: string | null = `Bearer ${TOKEN}`) =>
@@ -218,6 +225,36 @@ describe('heartbeat: the tick that rides on ordinary traffic', () => {
     await expect(
       tickIfDue({ store: broken, now: NOW, github, migrate: async () => [], recompute: async () => ({ sent: 0, edited: 0, failed: 0 }) }),
     ).resolves.toBe(false);
+  });
+
+  it('drains the webhook buffer on every tick, before the resync reads GitHub', async () => {
+    github.bufferedSince = async () => {
+      log.push('drain');
+      return [];
+    };
+    await tick();
+    expect(log).toEqual(['drain', 'resync', 'recompute']);
+    expect((await store.getSources()).find((s) => s.source === 'github_drain')).toMatchObject({ lastOkAt: NOW });
+  });
+
+  it('between ticks, drains the buffer on ordinary traffic, at most every two minutes', async () => {
+    await beat();
+    drains = [];
+    expect(await beat(minutesAgo(-1))).toBe(false);
+    expect(drains).toHaveLength(0);
+    expect(await beat(minutesAgo(-3))).toBe(false);
+    expect(drains).toHaveLength(1);
+    expect(log).toEqual(['resync', 'recompute']);
+  });
+
+  it('a drain that fails is recorded, waits like any other, and does not stop the tick', async () => {
+    github.bufferedSince = async () => {
+      throw new Error('GitHub GET /app/hook/deliveries → 502');
+    };
+    const res = await tick();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ buffer: 'GitHub GET /app/hook/deliveries → 502', resync: 'ok' });
+    expect((await store.getSources()).find((s) => s.source === 'github_drain')).toMatchObject({ lastOkAt: null, lastErrorAt: NOW });
   });
 
   it('the heartbeat is not shown as a data source of its own', async () => {

@@ -1,14 +1,24 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import type { GithubApp } from '@/lib/github/app';
+import { BUFFERED, FLUSHED, FLUSH_EVERY_MIN } from '@/lib/github/buffer';
 import { applyGithubEvent } from '@/lib/ingest/github';
 import type { Store } from '@/lib/store/store';
+
+const MINUTE = 60_000;
 
 export interface GithubWebhookDeps {
   store: Store;
   now: Date;
   secret: string;
   /**
+   * The app, to read its own delivery log. Present, a delivery the service wants waits in that log
+   * (answered 202) unless no drain ran within the hour; absent, every one is written at once.
+   */
+  github?: Pick<GithubApp, 'flushedSince'> | null;
+  /**
    * Called once a delivery has reached the database. The heartbeat rides on this, not on every 200:
-   * the deliveries the service ignores (CI runs above all, a hundred an hour) must not wake Neon.
+   * the deliveries the service ignores (CI runs above all, a hundred an hour) and the buffered ones
+   * must not wake Neon. The heartbeat also drains the buffer.
    */
   onStored?: () => void;
 }
@@ -44,6 +54,38 @@ function signatureMatches(body: string, header: string | null, secret: string): 
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
+/**
+ * Writes one delivery and applies it. A delivery already written is left alone. One that fails is
+ * forgotten again, so a redelivery (by hand, by the resync, or the next drain) is applied rather
+ * than dropped as already seen; the failure marks the source and is thrown on.
+ */
+async function storeDelivery(store: Store, event: string, delivery: string, payload: unknown, now: Date): Promise<'new' | 'duplicate'> {
+  let recorded = false;
+  try {
+    if ((await store.recordEvent('github_webhook', delivery, payload, now)) === 'duplicate') return 'duplicate';
+    recorded = true;
+    await applyGithubEvent(store, event, payload);
+    await store.touchSource('github_webhook', now, true);
+    return 'new';
+  } catch (err) {
+    if (recorded) await store.forgetEvent('github_webhook', delivery).catch(() => {});
+    await store
+      .touchSource('github_webhook', now, false, err instanceof Error ? err.message : 'ошибка обработки')
+      .catch(() => {});
+    throw err;
+  }
+}
+
+/** Whether no drain ran within the hour, so this delivery should wake the database. */
+async function flushDue(github: Pick<GithubApp, 'flushedSince'>, now: Date): Promise<boolean> {
+  try {
+    return !(await github.flushedSince(new Date(now.getTime() - FLUSH_EVERY_MIN * MINUTE)));
+  } catch {
+    // Not knowing, write it: a wake too many costs cents, a delivery that waits for hours does not.
+    return true;
+  }
+}
+
 export async function handleGithubWebhook(req: Request, deps: GithubWebhookDeps): Promise<Response> {
   const body = await req.text();
   if (!signatureMatches(body, req.headers.get('x-hub-signature-256'), deps.secret)) return empty(401);
@@ -61,22 +103,34 @@ export async function handleGithubWebhook(req: Request, deps: GithubWebhookDeps)
   }
   if (event === 'push' && idlePush(payload)) return empty(200);
 
-  let recorded = false;
+  // GitHub keeps this delivery in its log; the next drain writes it.
+  if (deps.github && !(await flushDue(deps.github, deps.now))) return empty(BUFFERED);
+
   try {
-    if ((await deps.store.recordEvent('github_webhook', delivery, payload, deps.now)) === 'duplicate') return empty(200);
-    recorded = true;
-    await applyGithubEvent(deps.store, event, payload);
-    await deps.store.touchSource('github_webhook', deps.now, true);
-    deps.onStored?.();
-  } catch (err) {
-    // GitHub does not retry on its own, but a redelivery (by hand, or by the resync) carries the
-    // same delivery id: it must be applied, not dropped as already seen.
-    if (recorded) await deps.store.forgetEvent('github_webhook', delivery).catch(() => {});
-    await deps.store
-      .touchSource('github_webhook', deps.now, false, err instanceof Error ? err.message : 'ошибка обработки')
-      .catch(() => {});
+    if ((await storeDelivery(deps.store, event, delivery, payload, deps.now)) === 'duplicate') return empty(200);
+  } catch {
     return empty(500);
   }
+  deps.onStored?.();
+  return empty(deps.github ? FLUSHED : 200);
+}
 
-  return empty(200);
+const DRAIN_MARGIN_MIN = 10;
+
+/**
+ * Writes the deliveries waiting in GitHub's log: from a little before the last drain (a delivery
+ * logged while that one read is not lost), or the last hour the first time. Returns how many it
+ * wrote. A delivery that fails stays in the log for the next drain, which then starts from the
+ * same place.
+ */
+export async function drainBuffered(deps: { store: Store; github: Pick<GithubApp, 'bufferedSince'>; now: Date }): Promise<number> {
+  const { store, github, now } = deps;
+  const last = (await store.getSources()).find((s) => s.source === 'github_drain')?.lastOkAt;
+  const since = last ? new Date(last.getTime() - DRAIN_MARGIN_MIN * MINUTE) : new Date(now.getTime() - FLUSH_EVERY_MIN * MINUTE);
+  let written = 0;
+  for (const d of await github.bufferedSince(since)) {
+    if ((await storeDelivery(store, d.event, d.guid, d.payload, now)) === 'new') written++;
+  }
+  await store.touchSource('github_drain', now, true);
+  return written;
 }

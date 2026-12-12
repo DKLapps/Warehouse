@@ -27,6 +27,8 @@ const deps = (over: Partial<OwnerDeps> = {}): OwnerDeps => ({
   github: {
     resync: async () => ({ drift: 0 }),
     failedDeliveriesSince: async () => 0,
+    flushedSince: async () => true,
+    bufferedSince: async () => [],
     syncDocs: async () => ({ read: 0, changed: 0 }),
   },
   ...over,

@@ -1,3 +1,4 @@
+import { drainBuffered } from '@/lib/api/github-webhook';
 import { verifyBearer } from '@/lib/auth/bearer';
 import type { GithubApp } from '@/lib/github/app';
 import { collectMetrics, type MetricClients } from '@/lib/metrics/collect';
@@ -51,6 +52,18 @@ export async function handleTick(req: Request, deps: TickDeps): Promise<Response
 }
 
 const HEARTBEAT_EVERY_MS = 60 * MINUTE;
+/** Between ticks, the buffer is drained on ordinary traffic, but not on every request of a page. */
+const DRAIN_EVERY_MS = 2 * MINUTE;
+
+/** Writes what waits in GitHub's delivery log; a failure is recorded, never thrown. */
+async function drain(deps: Omit<TickDeps, 'token'>, github: GithubApp): Promise<string> {
+  try {
+    return `${await drainBuffered({ store: deps.store, github, now: deps.now })}`;
+  } catch (err) {
+    await deps.store.touchSource('github_drain', deps.now, false, message(err).slice(0, 300)).catch(() => {});
+    return message(err);
+  }
+}
 
 /**
  * The tick that rides on ordinary traffic. GitHub's schedule is the intended clock, but it starts
@@ -59,8 +72,15 @@ const HEARTBEAT_EVERY_MS = 60 * MINUTE;
  */
 export async function tickIfDue(deps: Omit<TickDeps, 'token'>): Promise<boolean> {
   try {
-    const beat = (await deps.store.getSources()).find((s) => s.source === 'heartbeat');
-    if (beat?.lastOkAt && deps.now.getTime() - beat.lastOkAt.getTime() < HEARTBEAT_EVERY_MS) return false;
+    const sources = await deps.store.getSources();
+    const beat = sources.find((s) => s.source === 'heartbeat');
+    if (beat?.lastOkAt && deps.now.getTime() - beat.lastOkAt.getTime() < HEARTBEAT_EVERY_MS) {
+      // No tick due: still write what waits in GitHub's log, since this request woke the database anyway.
+      const last = sources.find((s) => s.source === 'github_drain');
+      const lastAttempt = Math.max(last?.lastOkAt?.getTime() ?? 0, last?.lastErrorAt?.getTime() ?? 0);
+      if (deps.github && deps.now.getTime() - lastAttempt >= DRAIN_EVERY_MS) await drain(deps, deps.github);
+      return false;
+    }
     await runTick(deps);
     return true;
   } catch {
@@ -72,6 +92,7 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
   const { store, now } = deps;
   const out: {
     migrated?: string[];
+    buffer?: string;
     docs?: string;
     resync: string;
     recompute: RecomputeResult | string;
@@ -98,6 +119,8 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
   if (!deps.github) {
     out.resync = 'not configured';
   } else {
+    // First what waits in GitHub's delivery log, so the resync and the recompute see it.
+    out.buffer = await drain(deps, deps.github);
     const last = (await store.getSources()).find((s) => s.source === 'github_resync');
     const lastAttempt = Math.max(last?.lastOkAt?.getTime() ?? 0, last?.lastErrorAt?.getTime() ?? 0);
     if (now.getTime() - lastAttempt >= RESYNC_EVERY_MIN * MINUTE) {

@@ -13,6 +13,7 @@ export type SourceName =
   | 'github_webhook'
   | 'github_resync'
   | 'heartbeat'
+  | 'github_drain'
   | 'docs_sync'
   | 'vercel_cron'
   | 'actions_schedule'
