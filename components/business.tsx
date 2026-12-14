@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { PERIODS, formatMoney, type KPI, type MetricSource, type Money, type Period, type ProductMetrics } from '@/lib/domain/metrics';
+import { PERIODS, adResult, formatMoney, type KPI, type MetricSource, type Money, type Period, type ProductMetrics } from '@/lib/domain/metrics';
 import { cn } from '@/lib/utils';
 import { plural } from './format';
 import { EmptyRow, Notice, Page, Pill, link } from './page';
@@ -66,27 +66,44 @@ function useMetrics(days: number) {
   return { data: data?.days === days ? data : null, stale: data, failed: failedFor === days };
 }
 
-function Change({ kpi }: { kpi: KPI }) {
-  if (kpi.change === null || kpi.value === null) return null;
-  if (kpi.change === 'new') return <span className="text-xs text-muted-foreground">новое</span>;
+/** The change against the period before, coloured by whether that direction is good; nothing for a new number. */
+function Change({ kpi, good = 'up' }: { kpi: KPI; good?: 'up' | 'down' | 'neither' }) {
+  if (typeof kpi.change !== 'number' || kpi.value === null || kpi.change === 0) return null;
   const up = kpi.change > 0;
+  const tone = good === 'neither' ? 'text-muted-foreground' : up === (good === 'up') ? 'text-success' : 'text-destructive';
   return (
-    <span className={cn('text-xs tabular-nums', kpi.change === 0 ? 'text-muted-foreground' : up ? 'text-success' : 'text-destructive')}>
-      {up ? '↑' : kpi.change < 0 ? '↓' : ''}
+    <span className={cn('text-xs', tone)} title="к прошлому периоду">
+      {up ? '↑' : '↓'}
       {percent(Math.abs(kpi.change))}
     </span>
   );
 }
 
 const show = (v: number | Money | null) => (v === null ? '—' : typeof v === 'number' ? int(v) : formatMoney(v));
+const signed = (m: Money) => (m.amount < 0 ? `−${formatMoney({ ...m, amount: -m.amount })}` : m.amount > 0 ? `+${formatMoney(m)}` : formatMoney(m));
 
-function Tile({ label, kpi, hint }: { label: string; kpi: KPI; hint?: string }) {
+const TONE = { success: 'text-success', warning: 'text-warning', destructive: 'text-destructive' } as const;
+
+/** One of the three or four numbers a product leads with. */
+function Headline({
+  label,
+  value,
+  change,
+  hint,
+  tone,
+}: {
+  label: string;
+  value: string;
+  change?: React.ReactNode;
+  hint?: React.ReactNode;
+  tone?: keyof typeof TONE;
+}) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 px-3 py-2" data-testid="metric-tile">
+    <div className="flex flex-col gap-1 rounded-lg bg-muted/40 px-3 py-2.5" data-testid="metric-tile">
       <span className="text-xs text-muted-foreground">{label}</span>
       <span className="flex items-baseline gap-2">
-        <span className="text-lg font-semibold tabular-nums">{show(kpi.value)}</span>
-        <Change kpi={kpi} />
+        <span className={cn('text-2xl font-semibold', tone && TONE[tone])}>{value}</span>
+        {change}
       </span>
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </div>
@@ -104,26 +121,27 @@ const SERIES: Record<Series, { label: string; source: MetricSource; money?: bool
   appActive: { label: 'Активные', source: 'posthog' },
 };
 
+const available = (p: ProductMetrics) => (Object.keys(SERIES) as Series[]).filter((k) => p.sources.includes(SERIES[k].source));
+
 function DailyChart({ p }: { p: ProductMetrics }) {
-  const available = (Object.keys(SERIES) as Series[]).filter((k) => p.sources.includes(SERIES[k].source));
-  const [picked, setPicked] = useState<Series>(available[0] ?? 'installs');
-  const series = available.includes(picked) ? picked : (available[0] ?? 'installs');
-  if (available.length === 0) return null;
+  const shown = available(p);
+  const [picked, setPicked] = useState<Series>(shown[0] ?? 'installs');
+  const series = shown.includes(picked) ? picked : (shown[0] ?? 'installs');
+  if (shown.length === 0) return null;
   const currency = (series === 'revenue' ? p.revenue.value?.currency : p.adSpend.value?.currency) ?? 'USD';
   const config: ChartConfig = { [series]: { label: SERIES[series].label, color: 'var(--chart-1)' } };
   const data = p.daily.map((d) => ({ ...d, label: day(d.day) }));
-  const cell = (d: ProductMetrics['daily'][number], k: Series) =>
-    SERIES[k].money ? formatMoney({ amount: d[k], currency: k === 'revenue' ? (p.revenue.value?.currency ?? 'USD') : (p.adSpend.value?.currency ?? 'USD') }) : int(d[k]);
   return (
-    <div data-testid="metrics-chart" className="flex flex-col gap-2">
+    <section data-testid="metrics-chart" className="flex flex-col gap-2" aria-label="По дням">
+      <h3 className="text-sm font-medium">По дням</h3>
       <span className="flex flex-wrap gap-1.5" role="group" aria-label="Что на графике">
-        {available.map((k) => (
+        {shown.map((k) => (
           <Pill key={k} small active={series === k} onClick={() => setPicked(k)}>
             {SERIES[k].label}
           </Pill>
         ))}
       </span>
-      <ChartContainer config={config} className="aspect-auto h-40 w-full">
+      <ChartContainer config={config} className="aspect-auto h-44 w-full">
         <BarChart data={data} accessibilityLayer margin={{ left: 0, right: 8 }}>
           <CartesianGrid vertical={false} />
           <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
@@ -135,102 +153,121 @@ function DailyChart({ p }: { p: ProductMetrics }) {
           <Bar dataKey={series} fill={`var(--color-${series})`} radius={[4, 4, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ChartContainer>
-      <details className="text-xs">
-        <summary className="cursor-pointer text-muted-foreground">Таблицей</summary>
-        <div className="overflow-x-auto">
-          <table className="mt-2 w-full tabular-nums">
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="py-1 text-left font-normal">День</th>
-                {available.map((k) => (
-                  <th key={k} className="py-1 pl-2 text-right font-normal">
-                    {SERIES[k].label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {p.daily.map((d) => (
-                <tr key={d.day} className="border-t">
-                  <td className="py-1">{day(d.day)}</td>
-                  {available.map((k) => (
-                    <td key={k} className="py-1 pl-2 text-right">
-                      {cell(d, k)}
-                    </td>
-                  ))}
-                </tr>
+    </section>
+  );
+}
+
+function DailyTable({ p }: { p: ProductMetrics }) {
+  const shown = available(p);
+  const cell = (d: ProductMetrics['daily'][number], k: Series) =>
+    SERIES[k].money ? formatMoney({ amount: d[k], currency: k === 'revenue' ? (p.revenue.value?.currency ?? 'USD') : (p.adSpend.value?.currency ?? 'USD') }) : int(d[k]);
+  if (shown.length === 0) return null;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs tabular-nums">
+        <thead className="text-muted-foreground">
+          <tr>
+            <th className="py-1 text-left font-normal">День</th>
+            {shown.map((k) => (
+              <th key={k} className="py-1 pl-2 text-right font-normal">
+                {SERIES[k].label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {p.daily.map((d) => (
+            <tr key={d.day} className="border-t">
+              <td className="py-1">{day(d.day)}</td>
+              {shown.map((k) => (
+                <td key={k} className="py-1 pl-2 text-right">
+                  {cell(d, k)}
+                </td>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-/** One step of the funnel: its count, and the share that went on from the step before. */
-function Step({ label, value, rate }: { label: string; value: number | null; rate?: number | null }) {
-  return (
-    <li className="flex items-baseline gap-1.5">
-      {rate !== undefined && <span className="text-xs text-muted-foreground tabular-nums">→ {rate === null ? '—' : percent(rate)} →</span>}
-      <span className="flex flex-col">
-        <span className="font-semibold tabular-nums">{value === null ? '—' : int(value)}</span>
-        <span className="text-xs text-muted-foreground">{label}</span>
-      </span>
-    </li>
-  );
+interface Step {
+  label: string;
+  value: number | null;
+  /** The share that came on from the step before, and what it is a share of. */
+  rate?: number | null;
+  of?: string;
+  /** Said in place of «<share> <of>», when the share needs its own words. */
+  note?: string;
 }
 
-function Funnel({ p }: { p: ProductMetrics }) {
-  const has = (s: MetricSource) => p.sources.includes(s);
-  const ads = has('apple_ads');
-  const app = has('appstore_sales') || has('revenuecat');
-  if (!ads && !app && !has('posthog')) return null;
+/** A funnel as a list: each step's count, and a bar with the share that went on from the step before. */
+function Steps({ steps, label, testid }: { steps: Step[]; label: string; testid?: string }) {
   return (
-    <div className="flex flex-col gap-2" data-testid="metrics-funnel">
-      {ads && (
-        <ol className="flex flex-wrap items-end gap-x-2 gap-y-1" aria-label="Реклама">
-          <Step label="показы" value={p.adImpressions.value} />
-          <Step label="тапы" value={p.adTaps.value} rate={p.tapRate} />
-          <Step label="установки из рекламы" value={p.adInstalls.value} rate={p.tapToInstall} />
-        </ol>
-      )}
-      {app && (
-        <ol className="flex flex-wrap items-end gap-x-2 gap-y-1" aria-label="Приложение">
-          {has('appstore_sales') && (
-            <Step label={p.redownloads.value ? `установки, и ${int(p.redownloads.value)} повторных` : 'установки'} value={p.installs.value} />
-          )}
-          {has('revenuecat') && (
+    <ol className="flex flex-col gap-3" aria-label={label} data-testid={testid}>
+      {steps.map((s) => (
+        <li key={s.label} className="flex flex-col gap-1">
+          <span className="flex items-baseline justify-between gap-3">
+            <span>{s.label}</span>
+            <span className="font-semibold tabular-nums">{s.value === null ? '—' : int(s.value)}</span>
+          </span>
+          {s.rate !== undefined && (
             <>
-              <Step label="пробные" value={p.trials.value} rate={has('appstore_sales') ? p.installToTrial : undefined} />
-              <Step label="платные" value={p.paid.value} rate={p.trialToPaid} />
+              <span className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+                <span className="block h-full rounded-full bg-chart-1" style={{ width: `${s.rate === null ? 0 : Math.max(1, Math.min(100, s.rate * 100))}%` }} />
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {s.note ?? `${s.rate === null ? '—' : percent(s.rate)} ${s.of ?? ''}`}
+              </span>
             </>
           )}
-        </ol>
-      )}
-      {has('posthog') && (
-        <ol className="flex flex-wrap items-end gap-x-2 gap-y-1" aria-label="В приложении">
-          <Step label="новые в PostHog" value={p.appNewUsers.value} />
-          <Step label="прошли онбординг" value={p.appOnboarded.value} rate={p.onboardRate} />
-          <Step label="видели paywall" value={p.appPaywall.value} rate={p.paywallRate} />
-        </ol>
-      )}
-      {ads && has('appstore_sales') && (
-        <p className="text-xs text-muted-foreground">
-          Apple Ads считает установку в день тапа и вместе с повторными, App Store — в день загрузки: числа могут не сойтись.
-        </p>
-      )}
-    </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
-const times = (n: number) => `×${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: n < 10 ? 2 : 1 }).format(n)}`;
+/** The way from an ad to a payment, as far as the product's sources see it. */
+function paySteps(p: ProductMetrics): Step[] {
+  const has = (s: MetricSource) => p.sources.includes(s);
+  const ads = has('apple_ads');
+  const store = has('appstore_sales');
+  const steps: Step[] = [];
+  if (ads) {
+    steps.push({ label: 'Увидели рекламу', value: p.adImpressions.value });
+    steps.push({ label: 'Нажали на рекламу', value: p.adTaps.value, rate: p.tapRate, of: 'увидевших' });
+  }
+  if (store) {
+    steps.push(
+      ads
+        ? {
+            label: 'Установили',
+            value: p.installs.value,
+            rate: p.tapToInstall,
+            note: `из рекламы ${int(p.adInstalls.value ?? 0)}, это ${p.tapToInstall === null ? '—' : percent(p.tapToInstall)} нажавших`,
+          }
+        : { label: 'Установили', value: p.installs.value },
+    );
+  } else if (ads) {
+    steps.push({ label: 'Установили из рекламы', value: p.adInstalls.value, rate: p.tapToInstall, of: 'нажавших' });
+  }
+  if (has('revenuecat')) {
+    steps.push(
+      store ? { label: 'Начали пробный период', value: p.trials.value, rate: p.installToTrial, of: 'установивших' } : { label: 'Начали пробный период', value: p.trials.value },
+    );
+    steps.push({ label: 'Оплатили', value: p.paid.value, rate: p.trialToPaid, of: 'пробных' });
+  }
+  return steps;
+}
 
 function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) {
   const has = (s: MetricSource) => p.sources.includes(s);
+  const rc = has('revenuecat');
+  const ads = has('apple_ads');
   const missing = (['appstore_sales', 'revenuecat', 'apple_ads', 'posthog'] as MetricSource[]).filter((s) => !has(s));
   const prices: { label: string; value: string; warn?: boolean }[] = [];
-  if (p.costPerInstall) prices.push({ label: 'Установка из рекламы (CPI)', value: formatMoney(p.costPerInstall) });
+  if (p.costPerInstall) prices.push({ label: 'Установка из рекламы', value: formatMoney(p.costPerInstall) });
   if (p.costPerTrial) {
     const dear = limit !== null && p.costPerTrial.amount > limit;
     prices.push({
@@ -246,6 +283,51 @@ function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) 
     .filter(([, until]) => end && until < end)
     .map(([s, until]) => `${SOURCE_NAME[s]}: данные до ${day(until)}`);
   const roas = p.roas.value;
+  const result = adResult(p);
+
+  const lead: React.ReactNode[] = [];
+  if (rc)
+    lead.push(
+      <Headline key="rev" label="Выручка" value={show(p.revenue.value)} change={<Change kpi={p.revenue} />} hint={p.revenue.net ? 'после комиссии Apple' : 'до комиссии Apple'} />,
+    );
+  if (ads)
+    lead.push(
+      <Headline
+        key="ads"
+        label="Реклама"
+        value={show(p.adSpend.value)}
+        change={<Change kpi={p.adSpend} good="neither" />}
+        hint={roas !== null && rc ? <span className={roas >= 1 ? 'text-success' : 'text-warning'}>окупилась на {percent(roas)}</span> : undefined}
+      />,
+    );
+  if (rc && result)
+    lead.push(
+      <Headline key="res" label="Итог" value={signed(result)} tone={result.amount < 0 ? 'destructive' : result.amount > 0 ? 'success' : undefined} hint="выручка минус реклама" />,
+    );
+  if (rc)
+    lead.push(
+      <Headline
+        key="mrr"
+        label="MRR"
+        value={show(p.mrr.value)}
+        change={<Change kpi={p.mrr} />}
+        hint={p.actives.value !== null ? plural(p.actives.value, ['активная подписка', 'активные подписки', 'активных подписок']) : undefined}
+      />,
+    );
+  if (!rc && has('appstore_sales')) lead.push(<Headline key="inst" label="Установки" value={show(p.installs.value)} change={<Change kpi={p.installs} />} />);
+  if (has('posthog') && lead.length < 4)
+    lead.push(<Headline key="act" label="Активных в день" value={show(p.appActive.value)} change={<Change kpi={p.appActive} />} hint="в среднем" />);
+
+  const steps = paySteps(p);
+  // A single step is a number, not a way: the headline already says it.
+  const funnel = steps.length > 1;
+  const inApp: Step[] = has('posthog')
+    ? [
+        { label: 'Новые пользователи', value: p.appNewUsers.value },
+        { label: 'Прошли онбординг', value: p.appOnboarded.value, rate: p.onboardRate, of: 'новых' },
+        { label: 'Увидели paywall', value: p.appPaywall.value, rate: p.paywallRate, of: 'новых' },
+      ]
+    : [];
 
   return (
     <Card size="sm" data-testid="metrics-product">
@@ -253,53 +335,68 @@ function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) 
         <CardTitle>
           <h2 className="text-base font-medium">{p.name}</h2>
         </CardTitle>
-        <span className="flex flex-col items-end text-xs text-muted-foreground">
-          {behind.length > 0 && <span data-testid="metrics-behind">{behind.join(' · ')}</span>}
-          {missing.length > 0 && <span>не подключены: {missing.map((s) => SOURCE_NAME[s]).join(', ')}</span>}
-        </span>
+        {behind.length > 0 && (
+          <span className="text-xs text-muted-foreground" data-testid="metrics-behind">
+            {behind.join(' · ')}
+          </span>
+        )}
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {(has('revenuecat') || has('apple_ads')) && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-            {has('revenuecat') && (
-              <>
-                <Tile label={p.revenue.net ? 'Выручка' : 'Выручка до комиссии'} kpi={p.revenue} hint={p.revenue.net ? 'чистыми' : undefined} />
-                <Tile label="MRR" kpi={p.mrr} hint={p.actives.value !== null ? `подписок: ${int(p.actives.value)}` : undefined} />
-              </>
+      <CardContent className="flex flex-col gap-6">
+        {lead.length > 0 && <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{lead}</div>}
+        <div className={cn('grid gap-6', funnel && 'lg:grid-cols-2')}>
+          {funnel && (
+            <section className="flex flex-col gap-3" data-testid="metrics-funnel" aria-label="Путь до оплаты">
+              <h3 className="text-sm font-medium">Путь до оплаты</h3>
+              <Steps steps={steps} label="Путь до оплаты" />
+            </section>
+          )}
+          <DailyChart p={p} />
+        </div>
+        <details className="group text-sm" data-testid="metrics-more">
+          <summary className="cursor-pointer text-muted-foreground">Подробнее</summary>
+          <div className="mt-3 grid grid-cols-1 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+            {prices.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <h3 className="text-sm font-medium">Сколько стоил пользователь из рекламы</h3>
+                <dl className="flex flex-col gap-1" data-testid="metrics-prices">
+                  {prices.map((x) => (
+                    <div key={x.label} className="flex items-baseline justify-between gap-3">
+                      <dt className="text-muted-foreground">{x.label}</dt>
+                      <dd className={cn('font-medium tabular-nums', x.warn && 'text-warning')}>{x.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
             )}
-            {has('apple_ads') && <Tile label="Реклама" kpi={p.adSpend} />}
-            {has('revenuecat') && has('apple_ads') && (
-              <div className="flex flex-col gap-0.5 rounded-lg bg-muted/40 px-3 py-2" data-testid="metric-tile">
-                <span className="text-xs text-muted-foreground">ROAS</span>
-                <span className="flex items-baseline gap-2">
-                  <span className={cn('text-lg font-semibold tabular-nums', roas !== null && (roas >= 1 ? 'text-success' : 'text-warning'))}>
-                    {roas === null ? '—' : times(roas)}
-                  </span>
-                  <Change kpi={p.roas} />
-                </span>
-                <span className="text-xs text-muted-foreground">выручка на $1 рекламы</span>
-              </div>
+            {inApp.length > 0 && (
+              <section className="flex flex-col gap-3" data-testid="metrics-app">
+                <h3 className="text-sm font-medium">В приложении (PostHog)</h3>
+                <Steps steps={inApp} label="В приложении" />
+                <dl className="flex flex-col gap-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">Активных в день, в среднем</dt>
+                    <dd className="font-medium tabular-nums">{show(p.appActive.value)}</dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">Ошибки в приложении</dt>
+                    <dd className={cn('font-medium tabular-nums', (p.appErrors.value ?? 0) > 0 && 'text-destructive')}>{show(p.appErrors.value)}</dd>
+                  </div>
+                </dl>
+              </section>
             )}
+            <section className="flex flex-col gap-2 lg:col-span-2">
+              <h3 className="text-sm font-medium">По дням таблицей</h3>
+              <DailyTable p={p} />
+            </section>
+            <div className="flex flex-col gap-1 text-xs text-muted-foreground lg:col-span-2">
+              {ads && has('appstore_sales') && (
+                <p>Apple Ads считает установку в день нажатия и вместе с повторными, App Store — в день загрузки, поэтому числа могут не сойтись.</p>
+              )}
+              {p.redownloads.value ? <p>Повторных установок: {int(p.redownloads.value)}.</p> : null}
+              {missing.length > 0 && <p>Не подключены: {missing.map((s) => SOURCE_NAME[s]).join(', ')}.</p>}
+            </div>
           </div>
-        )}
-        {has('posthog') && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="metrics-app">
-            <Tile label="Активных в день" kpi={p.appActive} hint="в среднем, PostHog" />
-            <Tile label="Ошибки в приложении" kpi={p.appErrors} />
-          </div>
-        )}
-        <Funnel p={p} />
-        {prices.length > 0 && (
-          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm" data-testid="metrics-prices">
-            {prices.map((x) => (
-              <div key={x.label} className="flex items-baseline gap-1.5">
-                <dt className="text-muted-foreground">{x.label}</dt>
-                <dd className={cn('font-medium tabular-nums', x.warn && 'text-warning')}>{x.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        <DailyChart p={p} />
+        </details>
       </CardContent>
     </Card>
   );

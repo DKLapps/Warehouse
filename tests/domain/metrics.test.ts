@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   appOwner,
+  adResult,
   ownerFromDocs,
   digestLines,
   summarize,
@@ -8,6 +9,7 @@ import {
   type MetricDay,
   type MetricName,
   type MetricSource,
+  type Money,
 } from '@/lib/domain/metrics';
 import { NOW } from '../helpers/factories';
 
@@ -319,5 +321,19 @@ describe('ownerFromDocs', () => {
   it('an app the App Store team lists with a project belongs to it even without a passport link', () => {
     const o = ownerFromDocs([{ id: 'p-dalada', name: 'Dalada' }], [], [], {}, [{ id: DALADA_APP, name: 'Dalada: Fishing', projectId: 'p-dalada' }]);
     expect(o(DALADA_APP)).toEqual({ projectId: 'p-dalada', name: 'Dalada' });
+  });
+});
+
+describe('adResult', () => {
+  const p = (revenue: Money | null, adSpend: Money | null) => ({ revenue: { value: revenue }, adSpend: { value: adSpend } });
+  it('is the revenue less what the ads cost, in one currency', () => {
+    expect(adResult(p({ amount: 1.93, currency: 'USD' }, { amount: 70.68, currency: 'USD' }))).toEqual({ amount: -68.75, currency: 'USD' });
+  });
+  it('counts no revenue as nothing earned', () => {
+    expect(adResult(p(null, { amount: 12, currency: 'USD' }))).toEqual({ amount: -12, currency: 'USD' });
+  });
+  it('has nothing to say without ads, or across two currencies', () => {
+    expect(adResult(p({ amount: 5, currency: 'USD' }, null))).toBeNull();
+    expect(adResult(p({ amount: 5, currency: 'EUR' }, { amount: 3, currency: 'USD' }))).toBeNull();
   });
 });
