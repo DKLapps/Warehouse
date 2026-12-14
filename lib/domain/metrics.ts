@@ -6,7 +6,7 @@ import { plural } from '@/components/format';
  * source, metric and day.
  */
 
-export type MetricSource = 'revenuecat' | 'appstore_sales' | 'apple_ads';
+export type MetricSource = 'revenuecat' | 'appstore_sales' | 'apple_ads' | 'posthog';
 export type MetricName =
   | 'installs'
   | 'redownloads'
@@ -19,12 +19,18 @@ export type MetricName =
   | 'actives'
   | 'mrr'
   | 'revenue_net'
-  | 'revenue_gross';
+  | 'revenue_gross'
+  // PostHog, per project: people who opened the app, installs, finished onboarding, saw the paywall, errors.
+  | 'app_active'
+  | 'app_new_users'
+  | 'app_onboarded'
+  | 'app_paywall'
+  | 'app_errors';
 
-export const METRIC_SOURCES: MetricSource[] = ['revenuecat', 'appstore_sales', 'apple_ads'];
+export const METRIC_SOURCES: MetricSource[] = ['revenuecat', 'appstore_sales', 'apple_ads', 'posthog'];
 
 export interface MetricDay {
-  /** App Store id of the app (digits), or `rc:<RevenueCat project id>`. */
+  /** App Store id of the app (digits), `rc:<RevenueCat project id>` or `ph:<PostHog project id>`. */
   app: string;
   source: MetricSource;
   metric: MetricName;
@@ -81,11 +87,23 @@ export interface ProductMetrics {
   tapToInstall: number | null;
   installToTrial: number | null;
   trialToPaid: number | null;
-  daily: { day: string; installs: number; adInstalls: number; trials: number; paid: number; adSpend: number; revenue: number }[];
+  /** PostHog: people who opened the app, on average per day of the period. */
+  appActive: KPI<number>;
+  appNewUsers: KPI<number>;
+  appOnboarded: KPI<number>;
+  appPaywall: KPI<number>;
+  appErrors: KPI<number>;
+  /** Shares of PostHog's new users who finished onboarding and who saw the paywall. */
+  onboardRate: number | null;
+  paywallRate: number | null;
+  daily: { day: string; installs: number; adInstalls: number; trials: number; paid: number; adSpend: number; revenue: number; appActive: number }[];
   dataUntil: Partial<Record<MetricSource, string>>;
 }
 
-/** RevenueCat projects as the settings know them: the name RevenueCat gives, and the project chosen for it. */
+/**
+ * RevenueCat and PostHog projects as the settings know them: the name the service gives, and the
+ * project chosen for it. RevenueCat's are keyed by their id, PostHog's by `ph:<id>`.
+ */
 export type RevenueCatProjects = Record<string, { name: string; projectId: string | null }>;
 
 export type Owner = (app: string) => { projectId: string | null; name: string };
@@ -152,8 +170,9 @@ export function appOwner(
   const byName = new Map(projects.map((p) => [p.name.toLowerCase(), p]));
   return (app) => {
     let p: { id: string; name: string } | undefined;
-    if (app.startsWith('rc:')) {
-      const rc = rcProjects[app.slice(3)];
+    const external = app.startsWith('rc:') || app.startsWith('ph:');
+    if (external) {
+      const rc = app.startsWith('rc:') ? rcProjects[app.slice(3)] : rcProjects[app];
       // RevenueCat projects are often named after the App Store title: «Tenra: Budget, …» is Tenra.
       const short = rc?.name.split(/[:–—]| - /)[0]?.trim().toLowerCase();
       p = rc
@@ -164,7 +183,7 @@ export function appOwner(
     }
     if (p) return { projectId: p.id, name: p.name };
     // An app with no project is shown under its own name, when the service knows it.
-    const own = app.startsWith('rc:') ? rcProjects[app.slice(3)]?.name : appName.get(app);
+    const own = app.startsWith('rc:') ? rcProjects[app.slice(3)]?.name : app.startsWith('ph:') ? rcProjects[app]?.name : appName.get(app);
     return { projectId: null, name: own ?? NO_PROJECT };
   };
 }
@@ -276,6 +295,13 @@ export function summarize(
     const adImpressions = metricOf('apple_ads', 'ad_impressions');
     const adTaps = metricOf('apple_ads', 'ad_taps');
     const paid = metricOf('revenuecat', 'paid_new');
+    const appNewUsers = metricOf('posthog', 'app_new_users');
+    const appOnboarded = metricOf('posthog', 'app_onboarded');
+    const appPaywall = metricOf('posthog', 'app_paywall');
+    // Active users are not added up over days: the period shows the average day.
+    const active = metricOf('posthog', 'app_active');
+    const avg = (v: number | null) => (v === null ? null : Math.round((v / days) * 10) / 10);
+    const appActive = kpi(avg(active.value), avg(active.previous));
 
     const daily: ProductMetrics['daily'] = [];
     for (let day = start; day <= end; day = addDays(day, 1)) {
@@ -288,6 +314,7 @@ export function summarize(
         paid: of('paid_new'),
         adSpend: of('ad_spend'),
         revenue: of(net ? 'revenue_net' : 'revenue_gross'),
+        appActive: of('app_active'),
       });
     }
 
@@ -320,6 +347,13 @@ export function summarize(
       tapToInstall: has('apple_ads') ? share(adInstalls.value, adTaps.value) : null,
       installToTrial: installs.value && trials.value !== null ? trials.value / installs.value : null,
       trialToPaid: has('revenuecat') ? share(paid.value, trials.value) : null,
+      appActive,
+      appNewUsers,
+      appOnboarded,
+      appPaywall,
+      appErrors: metricOf('posthog', 'app_errors'),
+      onboardRate: has('posthog') ? share(appOnboarded.value, appNewUsers.value) : null,
+      paywallRate: has('posthog') ? share(appPaywall.value, appNewUsers.value) : null,
       daily,
       dataUntil,
     });

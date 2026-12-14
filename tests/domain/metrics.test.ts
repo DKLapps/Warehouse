@@ -28,6 +28,11 @@ const SOURCE: Record<MetricName, MetricSource> = {
   mrr: 'revenuecat',
   revenue_net: 'revenuecat',
   revenue_gross: 'revenuecat',
+  app_active: 'posthog',
+  app_new_users: 'posthog',
+  app_onboarded: 'posthog',
+  app_paywall: 'posthog',
+  app_errors: 'posthog',
 };
 const MONEY = new Set<MetricName>(['ad_spend', 'mrr', 'revenue_net', 'revenue_gross']);
 
@@ -234,6 +239,31 @@ describe('summarize', () => {
 
   it('30 days is a period too', () => {
     expect(summarize(rows, owner, 30, NOW)[0]!.daily).toHaveLength(30);
+  });
+
+  it('PostHog: daily active users on average, new users, onboarding and paywall shares, errors', () => {
+    const ph = appOwner([{ id: 'p-tenra', name: 'Tenra', storeUrl: null }], { 'ph:806327': { name: 'Tenra', projectId: null } });
+    const p = summarize(
+      [
+        ...each('ph:806327', 'app_active', 18, 24, 10),
+        ...each('ph:806327', 'app_active', 11, 17, 5),
+        ...each('ph:806327', 'app_new_users', 18, 24, 4),
+        ...each('ph:806327', 'app_onboarded', 18, 24, 2),
+        ...each('ph:806327', 'app_paywall', 18, 24, 1),
+        d('ph:806327', 'app_errors', '2026-11-20', 3),
+      ],
+      ph,
+      7,
+      NOW,
+    )[0]!;
+    expect(p.name).toBe('Tenra');
+    expect(p.sources).toEqual(['posthog']);
+    expect(p.appActive).toMatchObject({ value: 10, previous: 5, change: 1 });
+    expect(p.appNewUsers.value).toBe(28);
+    expect(p.onboardRate).toBeCloseTo(0.5);
+    expect(p.paywallRate).toBeCloseTo(0.25);
+    expect(p.appErrors.value).toBe(3);
+    expect(p.daily[0]).toMatchObject({ appActive: 10 });
   });
 
   it('prices are not mixed across currencies: spend in KZT over trials stays KZT', () => {

@@ -43,8 +43,9 @@ pnpm build
 - К базе (Postgres в Neon) ходит только сервер по `DATABASE_URL`. Supabase не используется.
 - Схема базы — миграции в коде (`lib/store/migrations.ts`); сервис применяет их сам при тике.
   Вышедшую миграцию не правят, изменения идут новой.
-- Метрики (`lib/metrics/`, расчёты в `lib/domain/metrics.ts`): тик раз в сутки забирает RevenueCat,
-  продажи App Store и Apple Ads по ключам из Vercel (`docs/setup.md`, «Метрики»). Цифры о деньгах —
+- Метрики (`lib/metrics/`, расчёты в `lib/domain/metrics.ts`, страница «Бизнес»): тик раз в сутки
+  забирает RevenueCat, продажи App Store, Apple Ads и PostHog (HogQL-запрос на проект, приложение
+  `ph:<id>`, имя рядом с проектами RevenueCat в `settings.revenuecat_projects`) по ключам из Vercel (`docs/setup.md`, «Метрики»). Цифры о деньгах —
   только за входом владельца; в ответе тика и в ошибках источников — статусы и коды, без чисел и
   тел ответов.
 - Тесты хранилища идут на Postgres внутри процесса (PGlite) и, в CI, на настоящем Postgres через

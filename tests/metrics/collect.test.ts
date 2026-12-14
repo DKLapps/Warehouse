@@ -38,6 +38,12 @@ function clients(over: Partial<MetricClients> = {}): MetricClients {
         return [day('apple_ads', '6761530361', to, 'ad_taps')];
       },
     },
+    posthog: {
+      fetch: async (from, to) => {
+        asked.push({ source: 'posthog', from, to });
+        return [{ project: { id: '806327', name: 'Tenra' }, days: [day('posthog', 'ph:806327', to, 'app_active', 9)] }];
+      },
+    },
     ...over,
   };
 }
@@ -55,6 +61,7 @@ describe('collectMetrics: RevenueCat and Apple Ads', () => {
     expect(asked).toEqual([
       { source: 'revenuecat', key: 'sk_a', from: '2026-05-29', to: '2026-11-24' },
       { source: 'apple_ads', from: '2026-05-29', to: '2026-11-24' },
+      { source: 'posthog', from: '2026-05-29', to: '2026-11-24' },
     ]);
     expect((await store.loadMetricDays('2026-01-01')).length).toBeGreaterThan(0);
   });
@@ -69,6 +76,7 @@ describe('collectMetrics: RevenueCat and Apple Ads', () => {
     expect(asked).toEqual([
       { source: 'revenuecat', key: 'sk_a', from: '2026-11-19', to: '2026-11-25' },
       { source: 'apple_ads', from: '2026-11-19', to: '2026-11-25' },
+      { source: 'posthog', from: '2026-11-19', to: '2026-11-25' },
     ]);
   });
 
@@ -77,6 +85,7 @@ describe('collectMetrics: RevenueCat and Apple Ads', () => {
     asked = [];
     await collectMetrics(store, at(20 * 24), clients());
     expect(asked.map((a) => [a.from, a.to])).toEqual([
+      ['2026-11-25', '2026-12-14'],
       ['2026-11-25', '2026-12-14'],
       ['2026-11-25', '2026-12-14'],
     ]);
@@ -129,7 +138,7 @@ describe('collectMetrics: RevenueCat and Apple Ads', () => {
 
   it('remembers RevenueCat project names, keeping the project the owner chose', async () => {
     await store.patchSettings({ revenuecatProjects: { p1: { name: 'Old name', projectId: 'chosen' } } });
-    await collectMetrics(store, NOW, clients());
+    await collectMetrics(store, NOW, clients({ posthog: null }));
     expect((await store.getSettings()).revenuecatProjects).toEqual({ p1: { name: 'Tenra', projectId: 'chosen' } });
   });
 });
@@ -195,8 +204,8 @@ describe('collectMetrics: App Store sales', () => {
 
 describe('collectMetrics: in general', () => {
   it('a source without keys is «not configured» and never asked', async () => {
-    const out = await collectMetrics(store, NOW, { revenuecat: null, appstore: null, ads: null });
-    expect(out).toEqual({ revenuecat: 'not configured', appstore_sales: 'not configured', apple_ads: 'not configured' });
+    const out = await collectMetrics(store, NOW, { revenuecat: null, appstore: null, ads: null, posthog: null });
+    expect(out).toEqual({ revenuecat: 'not configured', appstore_sales: 'not configured', apple_ads: 'not configured', posthog: 'not configured' });
     expect(await store.getSources()).toEqual([]);
   });
 
@@ -211,5 +220,15 @@ describe('collectMetrics: in general', () => {
     const note = (await store.getSources()).find((s) => s.source === 'apple_ads')?.note ?? '';
     expect(note).toContain('not JSON');
     expect(note).not.toContain('secret');
+  });
+
+  it('PostHog: read once a UTC day like the others, and its project names kept as ph:<id>', async () => {
+    const out = await collectMetrics(store, NOW, clients());
+    expect(out.posthog).toBe('ok');
+    expect(asked).toContainEqual({ source: 'posthog', from: '2026-05-29', to: '2026-11-24' });
+    expect((await store.getSettings()).revenuecatProjects['ph:806327']).toEqual({ name: 'Tenra', projectId: null });
+    expect((await store.loadMetricDays('2026-11-24')).some((r) => r.source === 'posthog' && r.metric === 'app_active')).toBe(true);
+    asked = [];
+    expect((await collectMetrics(store, NOW, clients())).posthog).toBe('skipped');
   });
 });
