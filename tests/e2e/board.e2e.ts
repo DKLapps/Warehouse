@@ -18,6 +18,23 @@ afterEach(async () => {
   context = undefined;
 });
 
+const KPI = (value: number | null, change: number | null = null) => ({ value, change });
+const USD = (amount: number) => ({ amount, currency: 'USD' });
+/** Tenra's week as /api/metrics gives it, cut to what the project cards read. */
+const PRODUCTS = [
+  {
+    projectId: 'p-tenra',
+    sources: ['appstore_sales', 'revenuecat'],
+    installs: KPI(42, 0.2),
+    revenue: { value: USD(18.5), change: null },
+    adSpend: { value: USD(12), change: null },
+  },
+];
+const FEEDBACK = {
+  reviews: [{ projectId: 'p-tenra', status: 'new' }],
+  ratings: { apps: [{ app: '1', name: 'Tenra', projectId: 'p-tenra', average: 4.6, count: 12, countries: [] }] },
+};
+
 /** A browser that carries a sign-in cookie, with the data API answered from a fixture. */
 async function signedIn(
   board: unknown,
@@ -34,6 +51,8 @@ async function signedIn(
   const page = await context.newPage();
   const posts: { url: string; body: string | null }[] = [];
   await page.route('**/api/board', (route) => route.fulfill({ json: board }));
+  await page.route('**/api/metrics**', (route) => route.fulfill({ json: { products: PRODUCTS } }));
+  await page.route('**/api/feedback', (route) => route.fulfill({ json: FEEDBACK }));
   await page.route(/\/api\/items\//, (route) => {
     posts.push({ url: new URL(route.request().url()).pathname, body: route.request().postData() });
     return route.fulfill({ status: 204 });
@@ -95,7 +114,15 @@ describe('the owner’s overview', () => {
     await page.goto(BASE);
     await page.getByRole('heading', { name: /Нужно от вас/ }).waitFor();
     expect(await page.getByTestId('attention-row').count()).toBe(4);
-    expect(await page.getByTestId('kpi-waiting').innerText()).toContain('2 просьбы · 0 задач');
+    // A card per project, linking to its page; Tenra carries its week in the store.
+    const cards = page.getByTestId('project-card');
+    expect(await cards.count()).toBe(3);
+    const tenra = cards.filter({ hasText: 'Tenra' });
+    expect(await tenra.getAttribute('href')).toBe('/projects/p-tenra');
+    await tenra.getByTestId('project-business').waitFor();
+    const line = await tenra.getByTestId('project-business').innerText();
+    expect(line).toContain('42');
+    expect(line).toContain('4,6');
     await expect(page.getByText('отложено: 1').isVisible()).resolves.toBe(true);
     // The dispatch is gone: no queue, no builds chart, no sessions.
     expect(await page.getByTestId('queue-row').count()).toBe(0);

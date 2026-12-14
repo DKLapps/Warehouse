@@ -67,3 +67,22 @@ export function Pill({ active, small, onClick, children }: { active: boolean; sm
 
 /** Links inside rows: quiet, underlined, as shadcn sets inline links. */
 export const link = 'underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-foreground';
+
+/** «Проекты» and «Задачи и планы» are one section of the menu: two views, switched here. */
+export function ProjectsViews({ current }: { current: 'projects' | 'tasks' }) {
+  const tab = (href: string, active: boolean, label: string) => (
+    <a
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      className={`rounded-full border px-3 py-1 text-sm ${active ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
+    >
+      {label}
+    </a>
+  );
+  return (
+    <nav aria-label="Вид" className="-mt-3 flex gap-1.5" data-testid="projects-views">
+      {tab('/projects', current === 'projects', 'Проекты')}
+      {tab('/backlog', current === 'tasks', 'Задачи и планы')}
+    </nav>
+  );
+}

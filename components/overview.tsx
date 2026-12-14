@@ -1,12 +1,18 @@
 'use client';
 
 import { ChevronRight } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatMoney, type ProductMetrics } from '@/lib/domain/metrics';
+import type { AppRatings } from '@/lib/domain/ratings';
 import type { ItemKind } from '@/lib/domain/attention';
-import { buildInbox, kpis, type BoardResponse, type InboxRow, type InboxTab } from '@/lib/domain/overview';
+import { buildInbox, projectCards, projectProducts, type BoardResponse, type InboxRow, type InboxTab, type ProjectCard, type ProjectProduct } from '@/lib/domain/overview';
 import { cn } from '@/lib/utils';
 import { useBoardData, useWide } from './board-data';
-import { days, duration, plainText, plural, taskLabel, typeLabel } from './format';
+import { days, duration, plainText, plural, stageLabel, taskLabel, typeLabel } from './format';
+import { Milestone } from './backlog';
+import { StandardCell, TaskBar } from './projects';
+import { ReleaseLine } from './releases';
 import { Chip, EmptyRow, Notice, Page, SmallButton, link } from './page';
 import { buttonVariants } from './ui/button';
 import { Card, CardContent } from './ui/card';
@@ -51,53 +57,140 @@ export function Overview() {
       )}
       {board && (
         <>
-          <Kpis board={board} />
-          <Inbox board={board} />
+          <Inbox board={board} limit={6} />
+          <ProjectGrid board={board} />
         </>
       )}
     </Page>
   );
 }
 
-function Kpi({ label, value, sub, testid, href }: { label: string; value: React.ReactNode; sub: React.ReactNode; testid: string; href: string }) {
+/**
+ * The week's business numbers and reviews per project, from the pages that already serve them:
+ * /api/metrics?days=7 and /api/feedback. Either may fail; the cards then show what they have.
+ */
+function useProducts(): Record<string, ProjectProduct> | null {
+  const [products, setProducts] = useState<Record<string, ProjectProduct> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const get = async <T,>(url: string): Promise<T | null> => {
+      // A lapsed sign-in is the board's to notice: these numbers only decorate the cards.
+      const res = await fetch(url, { cache: 'no-store' }).catch(() => null);
+      return res?.ok ? ((await res.json()) as T) : null;
+    };
+    void Promise.all([
+      get<{ products: ProductMetrics[] }>('/api/metrics?days=7'),
+      get<{ reviews: { projectId: string | null; status: string }[]; ratings?: { apps: AppRatings[] } }>('/api/feedback'),
+    ]).then(([m, f]) => {
+      if (alive) setProducts(projectProducts(m?.products ?? null, f?.ratings?.apps ?? [], f?.reviews ?? []));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return products;
+}
+
+const rating = (n: number) => n.toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function Business({ product: p }: { product: ProjectProduct | undefined }) {
+  if (!p) return null;
+  const parts: React.ReactNode[] = [];
+  if (p.installs?.value != null) {
+    const ch = p.installs.change;
+    parts.push(
+      <span key="i">
+        {plural(p.installs.value, ['установка', 'установки', 'установок'])}
+        {typeof ch === 'number' && ch !== 0 && (
+          <span className={cn('ml-1 tabular-nums', ch > 0 ? 'text-success' : 'text-destructive')}>
+            {ch > 0 ? '↑' : '↓'}
+            {Math.round(Math.abs(ch) * 100)}%
+          </span>
+        )}
+      </span>,
+    );
+  }
+  if (p.revenue && p.revenue.amount !== 0) parts.push(<span key="r">выручка {formatMoney(p.revenue)}</span>);
+  if (p.adSpend && p.adSpend.amount !== 0) parts.push(<span key="a">реклама {formatMoney(p.adSpend)}</span>);
+  const reviews: React.ReactNode[] = [];
+  if (p.rating) reviews.push(<span key="s">★ {rating(p.rating.average)} · {plural(p.rating.count, ['оценка', 'оценки', 'оценок'])}</span>);
+  if (p.newReviews > 0) reviews.push(<span key="n" className="font-medium text-foreground">{plural(p.newReviews, ['новый отзыв', 'новых отзыва', 'новых отзывов'])}</span>);
+  if (parts.length === 0 && reviews.length === 0) return null;
   return (
-    <a href={href} className="rounded-xl focus-visible:outline-2 focus-visible:outline-ring">
-      <Card size="sm" data-testid={testid} className="h-full transition-colors hover:bg-muted/50">
-        <CardContent className="flex flex-col gap-1">
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
-          <p className="text-xs text-muted-foreground">{sub}</p>
-        </CardContent>
-      </Card>
-    </a>
+    <div className="flex flex-col gap-0.5 text-sm" data-testid="project-business">
+      {parts.length > 0 && (
+        <p className="flex flex-wrap gap-x-2">
+          <span className="text-muted-foreground">7 дней:</span>
+          {parts.map((x, i) => (
+            <span key={i}>
+              {i > 0 && <span className="mr-2 text-muted-foreground">·</span>}
+              {x}
+            </span>
+          ))}
+        </p>
+      )}
+      {reviews.length > 0 && (
+        <p className="flex flex-wrap gap-x-2 text-muted-foreground">
+          {reviews.map((x, i) => (
+            <span key={i}>
+              {i > 0 && <span className="mr-2">·</span>}
+              {x}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
   );
 }
 
-function Kpis({ board }: { board: BoardResponse }) {
-  const k = kpis(board);
+function ProjectTile({ card: c, product }: { card: ProjectCard; product: ProjectProduct | undefined }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <Kpi
-        testid="kpi-waiting"
-        href="#inbox"
-        label="Нужно от вас"
-        value={k.requests + k.ownerTasks}
-        sub={`${plural(k.requests, ['просьба', 'просьбы', 'просьб'])} · ${plural(k.ownerTasks, ['задача', 'задачи', 'задач'])}`}
-      />
-      <Kpi testid="kpi-tasks" href="/backlog" label="Открытые задачи" value={k.openTasks} sub={`в работе ${k.inProgress} · готовы ${k.ready}`} />
-      <Kpi
-        testid="kpi-standard"
-        href="/projects"
-        label="Стандарт"
-        value={
-          <>
-            {k.standardOk}
-            <span className="text-base font-normal text-muted-foreground"> из {k.standardChecked}</span>
-          </>
-        }
-        sub="проектов соблюдают"
-      />
-    </div>
+    <Link href={`/projects/${encodeURIComponent(c.id)}`} className="rounded-xl focus-visible:outline-2 focus-visible:outline-ring" data-testid="project-card">
+      <Card size="sm" className="h-full transition-colors hover:bg-muted/50">
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="flex items-baseline gap-2">
+                <span className="truncate font-medium">{c.name}</span>
+                {c.stage && <span className="text-xs text-muted-foreground">{stageLabel(c.stage)}</span>}
+              </p>
+              <Milestone next={c.next} compact />
+            </div>
+            {c.requests > 0 && <Chip tone="strong">{plural(c.requests, ['просьба', 'просьбы', 'просьб'])}</Chip>}
+          </div>
+          {c.releases.length > 0 && <ReleaseLine rows={c.releases} />}
+          <Business product={product} />
+          <div className="mt-auto flex flex-col gap-2">
+            {c.segments ? <TaskBar segments={c.segments} total={c.openTasks} /> : <span className="text-xs text-muted-foreground">документов по стандарту нет</span>}
+            {c.standard && (
+              <span className="text-xs">
+                <span className="text-muted-foreground">Стандарт: </span>
+                <StandardCell standard={c.standard} />
+              </span>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </Link>
+  );
+}
+
+/** A card per project: its apps, the week in numbers, reviews, tasks and the standard. */
+function ProjectGrid({ board }: { board: BoardResponse }) {
+  const cards = projectCards(board);
+  const products = useProducts();
+  if (cards.length === 0) return null;
+  return (
+    <section aria-labelledby="projects-title" className="flex flex-col gap-3">
+      <h2 id="projects-title" className="text-sm font-medium">
+        Проекты
+      </h2>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {cards.map((c) => (
+          <ProjectTile key={c.id} card={c} product={products?.[c.id]} />
+        ))}
+      </div>
+    </section>
   );
 }
 

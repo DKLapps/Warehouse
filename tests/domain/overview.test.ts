@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskRow } from '@/lib/domain/backlog';
 import type { StandardReport } from '@/lib/domain/standard';
-import { buildInbox, kpis, projectCards, type BoardResponse } from '@/lib/domain/overview';
+import { buildInbox, kpis, projectCards, projectProducts, type BoardResponse } from '@/lib/domain/overview';
 import { BOARD } from '../e2e/fixture';
 
 const NOW = new Date('2026-11-26T12:00:00Z');
@@ -106,5 +106,40 @@ describe('project cards', () => {
       segments: { needsOwner: 1, inProgress: 2, ready: 3, ideas: 5, other: 1 },
       standard: { state: 'issues', issues: 2 },
     });
+  });
+});
+
+describe('a project card\'s product line', () => {
+  const kpi = (value: number | null, previous: number | null = null) => ({ value, previous, change: null });
+  const money = (amount: number) => ({ value: { amount, currency: 'USD' }, previous: null, change: null });
+  const product = (projectId: string | null, over: Record<string, unknown> = {}) =>
+    ({ projectId, name: 'x', sources: ['appstore_sales'], installs: kpi(120, 100), revenue: { ...money(40), net: true }, adSpend: money(59.5), ...over }) as never;
+
+  it('installs, revenue and ad spend of the week, the rating over every country and the new reviews', () => {
+    const got = projectProducts(
+      [product('p-tenra'), product(null)],
+      [
+        { app: '1', name: 'Tenra', projectId: 'p-tenra', average: 5, count: 3, countries: [] },
+        { app: '2', name: 'Tenra Pro', projectId: 'p-tenra', average: 4, count: 1, countries: [] },
+        { app: '3', name: 'Dalada', projectId: 'p-dalada', average: null, count: 0, countries: [] },
+      ],
+      [
+        { projectId: 'p-tenra', status: 'new' },
+        { projectId: 'p-tenra', status: 'read' },
+        { projectId: 'p-dalada', status: 'new' },
+      ],
+    );
+    expect(got['p-tenra']).toEqual({
+      installs: { value: 120, previous: 100, change: null },
+      revenue: { amount: 40, currency: 'USD' },
+      adSpend: { amount: 59.5, currency: 'USD' },
+      rating: { average: 4.75, count: 4 },
+      newReviews: 1,
+    });
+    expect(got['p-dalada']).toEqual({ installs: null, revenue: null, adSpend: null, rating: null, newReviews: 1 });
+  });
+
+  it('without the numbers the cards still get their reviews', () => {
+    expect(projectProducts(null, [], [{ projectId: 'p-tenra', status: 'new' }])['p-tenra']).toMatchObject({ installs: null, newReviews: 1 });
   });
 });

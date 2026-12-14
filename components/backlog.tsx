@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { daysTo, type BacklogView, type DecisionRow, type PlanRow, type ProjectBacklog, type TaskRow } from '@/lib/domain/backlog';
 import { duration, planLabel, plural, stageLabel, taskLabel, typeLabel } from './format';
-import { Chip, EmptyRow, Page, Pill, Section, link } from './page';
+import { Chip, EmptyRow, Page, Pill, Section, link, ProjectsViews } from './page';
 import { Card, CardContent } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
@@ -102,6 +102,7 @@ export function Backlog() {
         </>
       }
     >
+      <ProjectsViews current="tasks" />
       {!view && !offline && <Skeleton className="h-40 w-full rounded-xl" />}
       {view && (
         <>

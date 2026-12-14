@@ -9,7 +9,7 @@ import { ReleaseLine } from './releases';
 import { plural, stageLabel } from './format';
 import { AUDIT_PROMPT } from '@/lib/domain/standard';
 import { HandOffText, useHandOff } from './hand-off';
-import { Chip, EmptyRow, Notice, Page, SmallButton } from './page';
+import { Chip, EmptyRow, Notice, Page, ProjectsViews, SmallButton } from './page';
 import { Card } from './ui/card';
 import { Skeleton } from './ui/skeleton';
 
@@ -35,6 +35,7 @@ export function Projects() {
         )
       }
     >
+      <ProjectsViews current="projects" />
       {notice && <HandOffText notice={notice} testid="audit-notice" className="text-sm text-muted-foreground" />}
       {board?.warnings.map((w) => (
         <Notice key={w}>{w}</Notice>
@@ -103,7 +104,7 @@ function ProjectRow({ card: c }: { card: ProjectCard }) {
   );
 }
 
-function StandardCell({ standard: s }: { standard: ProjectCard['standard'] }) {
+export function StandardCell({ standard: s }: { standard: ProjectCard['standard'] }) {
   if (!s) return <span />;
   if (s.state === 'unknown') return <span className="text-xs text-muted-foreground md:text-sm">стандарт: ~?</span>;
   return (
@@ -121,7 +122,7 @@ const SEGMENTS: { key: keyof TaskSegments; label: string; tone: string }[] = [
   { key: 'other', label: 'заблокированы', tone: 'bg-border' },
 ];
 
-function TaskBar({ segments, total }: { segments: TaskSegments; total: number }) {
+export function TaskBar({ segments, total }: { segments: TaskSegments; total: number }) {
   if (total === 0) return <span className="text-xs text-muted-foreground">открытых задач нет</span>;
   const parts = SEGMENTS.filter((s) => segments[s.key] > 0);
   return (
