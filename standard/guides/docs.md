@@ -263,8 +263,7 @@ dropped), `kind` (design | plan), `created`, `updated`, `approved` (дата о�
 **Начало работы.** Прочитай `docs/project.md`. Найди задачу в `docs/backlog/` или создай её.
 Проверь DoR. В своей рабочей ветке поставь `status: in-progress`, `branch` и обнови `updated`.
 
-**Завершение.** Пройди DoD по пунктам. Закончи сообщение строкой состояния (ниже).
+**Завершение.** Пройди DoD по пунктам.
 
 **Новый проект.** Скопируй `standard/template/` из Warehouse. Заполни `docs/project.md`. Запиши
-первую задачу. Добавь `.github/workflows/standard.yml` (копия `standard/workflow.yml`) и хук
-отчёта сессии (`hooks/` в Warehouse).
+первую задачу. Добавь `.github/workflows/standard.yml` (копия `standard/workflow.yml`).

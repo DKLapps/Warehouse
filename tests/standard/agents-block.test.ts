@@ -41,10 +41,11 @@ describe('standard/build_agents.py', () => {
     for (const g of guides) for (const r of g.rules.filter((x) => x.agent)) expect(named, r.id).toContain(r.id);
   });
 
-  it('stays within 200 lines and keeps the formats and the status line', () => {
+  it('stays within 200 lines and keeps the formats, with no status line (SES-1 is retired)', () => {
     expect(block.split('\n').length).toBeLessThanOrEqual(200);
     expect(block).toContain('status: ready        # idea | ready | in-progress | blocked | done | dropped');
-    expect(block).toContain('`Статус: <состояние> — <одна строка>`');
+    expect(block).not.toContain('Статус: <состояние>');
+    expect(block).toContain('(SES-3)');
     expect(block).toContain('https://github.com/DKLapps/Warehouse/tree/main/standard/guides');
   });
 

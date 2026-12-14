@@ -7,7 +7,7 @@ describe('lint.py: reading a tree', () => {
     expect(runLint(root)).toEqual({ code: 0, out: '' });
     const { code, data } = lintJson(root);
     expect(code).toBe(0);
-    expect(data.standard).toBe(2);
+    expect(data.standard).toBe(3);
     expect(data.project).toMatchObject({ name: 'Sample', stage: 'live', kind: 'ios-app', platforms: ['ios'], standard: 1, title: 'Sample' });
     expect(data.project.links).toEqual({ store: 'https://example.com/app', testflight: true });
     expect(data.project.next).toBeNull();
