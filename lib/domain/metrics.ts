@@ -61,6 +61,8 @@ export interface ProductMetrics {
   sources: MetricSource[];
   installs: KPI<number>;
   redownloads: KPI<number>;
+  adImpressions: KPI<number>;
+  adTaps: KPI<number>;
   adInstalls: KPI<number>;
   trials: KPI<number>;
   paid: KPI<number>;
@@ -70,8 +72,16 @@ export interface ProductMetrics {
   adSpend: KPI<Money>;
   costPerInstall: Money | null;
   costPerTrial: Money | null;
+  /** Ad spend over new paid subscriptions: what a paying user cost. */
+  costPerPaid: Money | null;
+  /** Revenue over ad spend, both of the period and in one currency; null without spend. */
+  roas: KPI<number>;
+  /** Taps over impressions, ad installs over taps, trials over installs, paid over trials. */
+  tapRate: number | null;
+  tapToInstall: number | null;
   installToTrial: number | null;
-  daily: { day: string; installs: number; trials: number; adSpend: number }[];
+  trialToPaid: number | null;
+  daily: { day: string; installs: number; adInstalls: number; trials: number; paid: number; adSpend: number; revenue: number }[];
   dataUntil: Partial<Record<MetricSource, string>>;
 }
 
@@ -180,10 +190,13 @@ const LEVELS = new Set<MetricName>(['actives', 'mrr']);
  * the last day each source has read for the whole account (App Store sales have no row on a day
  * without downloads): when given, it is the source's «data until» and sets its lag.
  */
+export type Period = 7 | 30 | 90;
+export const PERIODS: Period[] = [7, 30, 90];
+
 export function summarize(
   rows: MetricDay[],
   owner: Owner,
-  days: 7 | 28 | 90,
+  days: Period,
   today: Date,
   readUntil: Partial<Record<MetricSource, string>> = {},
 ): ProductMetrics[] {
@@ -255,11 +268,27 @@ export function summarize(
 
     const per = (spend: Money | null, n: number | null): Money | null =>
       spend && n ? { amount: spend.amount / n, currency: spend.currency } : null;
+    const share = (part: number | null, whole: number | null): number | null => (part !== null && whole ? part / whole : null);
+    const ratio = (rev: Money | null, spend: Money | null): number | null =>
+      rev && spend && spend.amount > 0 && rev.currency === spend.currency ? rev.amount / spend.amount : null;
+    const roasNow = has('revenuecat') ? ratio(revenue.value, adSpend.value) : null;
+    const roasBefore = has('revenuecat') ? ratio(revenue.previous, adSpend.previous) : null;
+    const adImpressions = metricOf('apple_ads', 'ad_impressions');
+    const adTaps = metricOf('apple_ads', 'ad_taps');
+    const paid = metricOf('revenuecat', 'paid_new');
 
     const daily: ProductMetrics['daily'] = [];
     for (let day = start; day <= end; day = addDays(day, 1)) {
       const of = (m: MetricName) => g.rows.filter((r) => r.day === day && r.metric === m).reduce((a, r) => a + r.value, 0);
-      daily.push({ day, installs: of('installs'), trials: of('trials_new'), adSpend: of('ad_spend') });
+      daily.push({
+        day,
+        installs: of('installs'),
+        adInstalls: of('ad_installs'),
+        trials: of('trials_new'),
+        paid: of('paid_new'),
+        adSpend: of('ad_spend'),
+        revenue: of(net ? 'revenue_net' : 'revenue_gross'),
+      });
     }
 
     const dataUntil: Partial<Record<MetricSource, string>> = {};
@@ -274,16 +303,23 @@ export function summarize(
       sources,
       installs,
       redownloads: metricOf('appstore_sales', 'redownloads'),
+      adImpressions,
+      adTaps,
       adInstalls,
       trials,
-      paid: metricOf('revenuecat', 'paid_new'),
+      paid,
       actives: metricOf('revenuecat', 'actives'),
       mrr: moneyOf('revenuecat', 'mrr'),
       revenue,
       adSpend,
       costPerInstall: per(adSpend.value, adInstalls.value),
       costPerTrial: has('revenuecat') ? per(adSpend.value, trials.value) : null,
+      costPerPaid: has('revenuecat') ? per(adSpend.value, paid.value) : null,
+      roas: kpi(roasNow, roasBefore),
+      tapRate: has('apple_ads') ? share(adTaps.value, adImpressions.value) : null,
+      tapToInstall: has('apple_ads') ? share(adInstalls.value, adTaps.value) : null,
       installToTrial: installs.value && trials.value !== null ? trials.value / installs.value : null,
+      trialToPaid: has('revenuecat') ? share(paid.value, trials.value) : null,
       daily,
       dataUntil,
     });

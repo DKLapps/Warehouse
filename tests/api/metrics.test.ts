@@ -30,8 +30,8 @@ describe('GET /api/metrics', () => {
     expect((await handleMetrics(get(), deps())).status).toBe(401);
   });
 
-  it('only for 7, 28 or 90 days', async () => {
-    expect((await handleMetrics(get('30'), deps())).status).toBe(400);
+  it('only for 7, 30 or 90 days', async () => {
+    expect((await handleMetrics(get('28'), deps())).status).toBe(400);
     expect((await handleMetrics(new Request('https://w.example/api/metrics'), deps())).status).toBe(200);
   });
 
@@ -45,7 +45,7 @@ describe('GET /api/metrics', () => {
     );
     await store.upsertMetricDays([row('6761530361', 'installs', 'appstore_sales', 30), row('424242', 'installs', 'appstore_sales', 2)]);
     await store.touchSource('appstore_sales', NOW, true);
-    const res = await handleMetrics(get('28'), deps());
+    const res = await handleMetrics(get('30'), deps());
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       days: number;
@@ -53,7 +53,7 @@ describe('GET /api/metrics', () => {
       total: { installs: { value: number } };
       sources: { source: string; configured: boolean; lastOkAt: string | null; dataUntil: string | null }[];
     };
-    expect(body.days).toBe(28);
+    expect(body.days).toBe(30);
     expect((body as unknown as { trialCostLimit: number }).trialCostLimit).toBe(15);
     expect(body.products.map((p) => [p.name, p.installs.value])).toEqual([['Tenra', 30], ['Без проекта', 2]]);
     expect(body.total.installs.value).toBe(32);

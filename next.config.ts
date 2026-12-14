@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
     "/api/guides": ["./standard/guides/**/*"],
   },
   partialPrefetching: true,
+  // The page was «Метрики»: old links and bookmarks land on «Бизнес».
+  async redirects() {
+    return [{ source: "/metrics", destination: "/business", permanent: false }];
+  },
   turbopack: {
     rules: {
       "*.css": {

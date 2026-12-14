@@ -4,7 +4,7 @@ kind: design
 created: 2026-12-11
 updated: 2026-12-14
 approved: 2026-12-11
-tasks: [2026-12-11-remove-dispatch, 2026-12-14-metrics-numbers, 2026-12-11-remove-session-hooks, 2026-12-11-project-overview, 2026-12-11-task-capture, 2026-11-28-metrics-keys, 2026-12-08-review-replies, 2026-12-11-business-page, 2026-12-11-drop-frozen-tables]
+tasks: [2026-12-11-remove-dispatch, 2026-12-14-metrics-numbers, 2026-12-14-business-page, 2026-12-11-remove-session-hooks, 2026-12-11-project-overview, 2026-12-11-task-capture, 2026-11-28-metrics-keys, 2026-12-08-review-replies, 2026-12-11-business-page, 2026-12-11-drop-frozen-tables]
 ---
 # Перефокусировка Warehouse на продукт
 

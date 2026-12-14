@@ -156,7 +156,7 @@ describe('summarize', () => {
 
   it('the daily series covers every day of the period', () => {
     expect(tenra.daily).toHaveLength(7);
-    expect(tenra.daily[2]).toEqual({ day: '2026-11-20', installs: 11, trials: 2, adSpend: 9 });
+    expect(tenra.daily[2]).toMatchObject({ day: '2026-11-20', installs: 11, trials: 2, adSpend: 9 });
   });
 
   it('MRR and actives add up the last day of each app, not the last row of one of them', () => {
@@ -186,6 +186,54 @@ describe('summarize', () => {
     expect(p.dataUntil).toEqual({ appstore_sales: '2026-11-23' });
     // Lag 1: the period is 17–23 November.
     expect(p.installs.value).toBe(8);
+  });
+
+  it('the funnel: impressions, taps and their rates, trial to paid, the price of a paying user', () => {
+    const p = summarize(
+      [
+        ...each(TENRA_APP, 'ad_impressions', 18, 24, 100),
+        ...each(TENRA_APP, 'ad_taps', 18, 24, 10),
+        ...each(TENRA_APP, 'ad_installs', 18, 24, 4),
+        ...each(TENRA_APP, 'ad_spend', 18, 24, 2),
+        ...each(TENRA_APP, 'installs', 18, 24, 5),
+        d(RC, 'trials_new', '2026-11-20', 4),
+        d(RC, 'paid_new', '2026-11-22', 2),
+      ],
+      owner,
+      7,
+      NOW,
+    )[0]!;
+    expect(p.adImpressions.value).toBe(700);
+    expect(p.adTaps.value).toBe(70);
+    expect(p.tapRate).toBeCloseTo(0.1);
+    expect(p.tapToInstall).toBeCloseTo(28 / 70);
+    expect(p.trialToPaid).toBeCloseTo(0.5);
+    expect(p.costPerPaid).toEqual({ amount: 7, currency: 'USD' });
+  });
+
+  it('ROAS is revenue over ad spend in the same currency, compared with the period before', () => {
+    const p = summarize(
+      [
+        ...each(TENRA_APP, 'ad_spend', 11, 24, 1),
+        d(RC, 'revenue_net', '2026-11-15', 3.5),
+        d(RC, 'revenue_net', '2026-11-20', 14),
+      ],
+      owner,
+      7,
+      NOW,
+    )[0]!;
+    expect(p.roas.value).toBeCloseTo(2);
+    expect(p.roas.previous).toBeCloseTo(0.5);
+    const kzt = summarize([...each(TENRA_APP, 'ad_spend', 18, 24, 100, 'KZT'), d(RC, 'revenue_net', '2026-11-20', 14)], owner, 7, NOW)[0]!;
+    expect(kzt.roas.value).toBeNull();
+  });
+
+  it('the daily series has ad installs, paid and revenue too', () => {
+    expect(tenra.daily[3]).toMatchObject({ day: '2026-11-21', adInstalls: 15, paid: 0, revenue: 13 });
+  });
+
+  it('30 days is a period too', () => {
+    expect(summarize(rows, owner, 30, NOW)[0]!.daily).toHaveLength(30);
   });
 
   it('prices are not mixed across currencies: spend in KZT over trials stays KZT', () => {
