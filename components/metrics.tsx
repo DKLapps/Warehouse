@@ -24,7 +24,7 @@ interface MetricsResponse {
   days: 7 | 28 | 90;
   trialCostLimit: number;
   products: ProductMetrics[];
-  total: { installs: KPI<number>; revenue: Money[]; adSpend: Money[] };
+  total: { installs: KPI<number>; revenue: Money[]; revenueNet: boolean; adSpend: Money[] };
   sources: SourceState[];
 }
 
@@ -257,7 +257,7 @@ export function Metrics() {
               {plural(total.installs.value, ['установка', 'установки', 'установок'])} <Change kpi={total.installs} />
             </>
           )}
-          {total.revenue.length > 0 && <> · выручка {total.revenue.map(formatMoney).join(' + ')}</>}
+          {total.revenue.length > 0 && <> · {total.revenueNet ? 'выручка' : 'выручка (часть до комиссии)'} {total.revenue.map(formatMoney).join(' + ')}</>}
           {total.adSpend.length > 0 && <> · реклама {total.adSpend.map(formatMoney).join(' + ')}</>}
         </p>
       )}

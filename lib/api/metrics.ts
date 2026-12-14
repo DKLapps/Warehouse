@@ -31,6 +31,12 @@ function perCurrency(rows: { metric: string; unit: string; value: number }[], me
   return [...sums].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ amount, currency }));
 }
 
+function sumMoney(values: (Money | null)[]): Money[] {
+  const sums = new Map<string, number>();
+  for (const v of values) if (v && v.amount !== 0) sums.set(v.currency, (sums.get(v.currency) ?? 0) + v.amount);
+  return [...sums].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({ amount, currency }));
+}
+
 /** The metrics page: every product over the period, a total, and the state of each source. */
 export async function handleMetrics(req: Request, deps: MetricsDeps): Promise<Response> {
   if (!(await deps.isOwner())) return empty(401);
@@ -40,18 +46,23 @@ export async function handleMetrics(req: Request, deps: MetricsDeps): Promise<Re
 
   const { store, now } = deps;
   const today = isoDay(now);
-  const [snap, docs, sources, settings] = await Promise.all([
+  const [snap, docs, sources, settings, apps, salesReads] = await Promise.all([
     store.loadSnapshot(),
     store.listDocs({ bodies: false }).catch(() => []),
     store.getSources(),
     store.getSettings(),
+    store.listApps().catch(() => []),
+    store.loadMetricReads('appstore_sales').catch(() => []),
   ]);
   // Right after a deploy the table may not exist yet (the tick creates it): the page still opens.
   const rows = await store.loadMetricDays(addDays(today, -(2 * days + 1))).catch(() => []);
-  const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects);
-  const products = summarize(rows, owner, days, now);
-
+  const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects, apps);
   const end = addDays(today, -1);
+  // App Store sales have no row on a day without downloads: how far they go is what has been read.
+  const salesUntil = salesReads.filter((r) => r.complete && r.day <= end).map((r) => r.day).sort().at(-1);
+  const readUntil: Partial<Record<MetricSource, string>> = salesUntil ? { appstore_sales: salesUntil } : {};
+  const products = summarize(rows, owner, days, now, readUntil);
+
   const start = addDays(end, -(days - 1));
   const inPeriod = rows.filter((r) => r.day >= start && r.day <= end);
   const sum = (field: 'value' | 'previous') =>
@@ -70,15 +81,14 @@ export async function handleMetrics(req: Request, deps: MetricsDeps): Promise<Re
     products,
     total: {
       installs,
-      revenue: perCurrency(
-        inPeriod,
-        products.some((p) => p.revenue.net) ? ['revenue_net'] : ['revenue_gross'],
-      ),
+      // Each product's own revenue, net where it has net: a product with only gross is not lost.
+      revenue: sumMoney(products.map((p) => p.revenue.value)),
+      revenueNet: products.every((p) => p.revenue.value === null || p.revenue.net),
       adSpend: perCurrency(inPeriod, ['ad_spend']),
     },
     sources: METRIC_SOURCES.map((source) => {
       const h = sources.find((s) => s.source === source);
-      const until = rows.filter((r) => r.source === source && r.day <= end).map((r) => r.day).sort().at(-1) ?? null;
+      const until = readUntil[source] ?? rows.filter((r) => r.source === source && r.day <= end).map((r) => r.day).sort().at(-1) ?? null;
       return {
         source,
         configured: deps.configured[source],

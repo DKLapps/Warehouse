@@ -14,7 +14,7 @@ const DAY = 86_400_000;
  */
 export async function loadWeek(store: Store, now: Date): Promise<WeekReport> {
   const since = new Date(now.getTime() - 7 * DAY);
-  const [snap, settings, items, merged, closed, docs, docsState, rows] = await Promise.all([
+  const [snap, settings, items, merged, closed, docs, docsState, rows, apps] = await Promise.all([
     store.loadSnapshot(),
     store.getSettings(),
     store.loadItems(),
@@ -23,11 +23,12 @@ export async function loadWeek(store: Store, now: Date): Promise<WeekReport> {
     store.listDocs({ bodies: false }).catch(() => null),
     store.listDocsState().catch(() => null),
     store.loadMetricDays(addDays(isoDay(now), -16)).catch(() => null),
+    store.listApps().catch(() => []),
   ]);
   const view = buildBacklogView(snap.projects, snap.repos, docs ?? [], now);
   const rel = await loadReleases(store, snap, now);
   const releases = weekReleaseLines(rel.apps, rel.versions, rel.builds, since, now, snap.projects);
-  const metrics = rows && docs ? summarize(rows, ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects), 7, now) : null;
+  const metrics = rows && docs ? summarize(rows, ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects, apps), 7, now) : null;
   return weeklyReport(
     {
       projects: snap.projects,

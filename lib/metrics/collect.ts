@@ -35,7 +35,9 @@ const RECENT_DAYS = 7;
 /** Sales reports come one day per request; a tick asks for at most this many. */
 const SALES_PER_TICK = 15;
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 300);
+/** The error for `sources.note`. A JSON parse error quotes the start of the reply: it is named, never quoted. */
+const message = (err: unknown) =>
+  err instanceof SyntaxError ? 'reply is not JSON' : (err instanceof Error ? err.message : String(err)).slice(0, 300);
 
 /** Where the days a RevenueCat key has read are kept: per key, so a new or failing key backfills alone. */
 const rcReadKey = (key: string) => `revenuecat:${createHash('sha256').update(key).digest('hex').slice(0, 16)}`;

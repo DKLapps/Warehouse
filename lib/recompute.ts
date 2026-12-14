@@ -53,7 +53,8 @@ export async function recompute(
   try {
     if (!docs) throw new Error('docs');
     const rows = await store.loadMetricDays(addDays(isoDay(now), -15));
-    const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects);
+    const apps = await store.listApps().catch(() => []);
+    const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects, apps);
     alerts = metricsAlerts(trialCostAlerts(summarize(rows, owner, 7, now), settings.metricsTrialCostLimit), settings.metricsTrialCostLimit, now);
     if (settings.metricsInDigest) numbers = digestLines(rows, owner, now);
   } catch {
