@@ -204,4 +204,12 @@ describe('collectMetrics: in general', () => {
     const out = await collectMetrics(store, NOW, clients());
     expect(JSON.stringify(out)).not.toMatch(/\d{4}-\d{2}-\d{2}|installs|trials/);
   });
+
+  it('a reply that is not JSON is named so, without quoting the reply', async () => {
+    const out = await collectMetrics(store, NOW, clients({ ads: { fetch: async () => JSON.parse('<html>secret page</html>') } }));
+    expect(out.apple_ads).toContain('not JSON');
+    const note = (await store.getSources()).find((s) => s.source === 'apple_ads')?.note ?? '';
+    expect(note).toContain('not JSON');
+    expect(note).not.toContain('secret');
+  });
 });

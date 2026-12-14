@@ -69,4 +69,28 @@ describe('GET /api/metrics', () => {
     const body = (await (await handleMetrics(get(), deps())).json()) as { total: { adSpend: { amount: number; currency: string }[] } };
     expect(body.total.adSpend).toEqual([{ amount: 1000, currency: 'KZT' }, { amount: 5, currency: 'USD' }]);
   });
+
+  it('the revenue total keeps a product that has only gross revenue next to one with net', async () => {
+    await store.upsertMetricDays([
+      { ...row('rc:a', 'revenue_net', 'revenuecat', 10), unit: 'USD' },
+      { ...row('rc:a', 'revenue_gross', 'revenuecat', 14), unit: 'USD' },
+      { ...row('rc:b', 'revenue_gross', 'revenuecat', 7), unit: 'USD' },
+    ]);
+    await store.patchSettings({ revenuecatProjects: { a: { name: 'A', projectId: null }, b: { name: 'B', projectId: null } } });
+    const body = (await (await handleMetrics(get(), deps())).json()) as { total: { revenue: { amount: number; currency: string }[]; revenueNet: boolean } };
+    expect(body.total.revenue).toEqual([{ amount: 17, currency: 'USD' }]);
+    expect(body.total.revenueNet).toBe(false);
+  });
+
+  it('sales are «data until» the last day App Store has reported, even a day with no downloads', async () => {
+    await store.upsertMetricDays([row('1', 'installs', 'appstore_sales', 3, '2026-11-20')]);
+    await store.markMetricReads('appstore_sales', ['2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23'], true, NOW);
+    await store.markMetricReads('appstore_sales', ['2026-11-24'], false, NOW);
+    const body = (await (await handleMetrics(get(), deps())).json()) as {
+      products: { dataUntil: Record<string, string> }[];
+      sources: { source: string; dataUntil: string | null }[];
+    };
+    expect(body.products[0]!.dataUntil).toEqual({ appstore_sales: '2026-11-23' });
+    expect(body.sources.find((x) => x.source === 'appstore_sales')!.dataUntil).toBe('2026-11-23');
+  });
 });

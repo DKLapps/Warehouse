@@ -93,6 +93,7 @@ export function ownerFromDocs(
   repos: { fullName: string; projectId: string }[],
   docs: { repo: string; kind: string; fields: Record<string, unknown> }[],
   rcProjects: RevenueCatProjects,
+  apps: TeamApp[] = [],
 ): Owner {
   const projectOfRepo = new Map(repos.map((r) => [r.fullName, r.projectId]));
   const storeOf = new Map<string, string>();
@@ -106,6 +107,7 @@ export function ownerFromDocs(
   return appOwner(
     projects.map((p) => ({ id: p.id, name: p.name, storeUrl: storeOf.get(p.id) ?? null })),
     rcProjects,
+    apps,
   );
 }
 const DAY = 86_400_000;
@@ -117,13 +119,26 @@ export const addDays = (day: string, n: number): string => isoDay(new Date(Date.
 /** The App Store id a store link carries: the number after `/id`. */
 export const storeAppId = (url: string | null): string | null => url?.match(/\/id(\d+)/)?.[1] ?? null;
 
-export function appOwner(projects: { id: string; name: string; storeUrl: string | null }[], rcProjects: RevenueCatProjects): Owner {
+/** An app of the App Store team as the releases read it, with the project it was matched to. */
+export type TeamApp = { id: string; name: string; projectId: string | null };
+
+export function appOwner(
+  projects: { id: string; name: string; storeUrl: string | null }[],
+  rcProjects: RevenueCatProjects,
+  apps: TeamApp[] = [],
+): Owner {
+  const byId = new Map(projects.map((p) => [p.id, p]));
   const byApp = new Map<string, { id: string; name: string }>();
+  for (const a of apps) {
+    const p = a.projectId ? byId.get(a.projectId) : undefined;
+    if (p) byApp.set(a.id, p);
+  }
+  // The passport's store link is the owner's own word: it wins over the team's match.
   for (const p of projects) {
     const id = storeAppId(p.storeUrl);
     if (id) byApp.set(id, p);
   }
-  const byId = new Map(projects.map((p) => [p.id, p]));
+  const appName = new Map(apps.map((a) => [a.id, a.name]));
   const byName = new Map(projects.map((p) => [p.name.toLowerCase(), p]));
   return (app) => {
     let p: { id: string; name: string } | undefined;
@@ -137,7 +152,10 @@ export function appOwner(projects: { id: string; name: string; storeUrl: string 
     } else {
       p = byApp.get(app);
     }
-    return p ? { projectId: p.id, name: p.name } : { projectId: null, name: NO_PROJECT };
+    if (p) return { projectId: p.id, name: p.name };
+    // An app with no project is shown under its own name, when the service knows it.
+    const own = app.startsWith('rc:') ? rcProjects[app.slice(3)]?.name : appName.get(app);
+    return { projectId: null, name: own ?? NO_PROJECT };
   };
 }
 
@@ -157,7 +175,18 @@ function moneyKpi(now: number | null, before: number | null, currency: string): 
 /** Counts and sums are added up over the period; actives and MRR are what the last day says. */
 const LEVELS = new Set<MetricName>(['actives', 'mrr']);
 
-export function summarize(rows: MetricDay[], owner: Owner, days: 7 | 28 | 90, today: Date): ProductMetrics[] {
+/**
+ * Every product over the period that ends yesterday, compared with the one before. `readUntil` is
+ * the last day each source has read for the whole account (App Store sales have no row on a day
+ * without downloads): when given, it is the source's «data until» and sets its lag.
+ */
+export function summarize(
+  rows: MetricDay[],
+  owner: Owner,
+  days: 7 | 28 | 90,
+  today: Date,
+  readUntil: Partial<Record<MetricSource, string>> = {},
+): ProductMetrics[] {
   const end = addDays(isoDay(today), -1);
   const start = addDays(end, -(days - 1));
   const prevEnd = addDays(start, -1);
@@ -165,9 +194,9 @@ export function summarize(rows: MetricDay[], owner: Owner, days: 7 | 28 | 90, to
 
   const groups = new Map<string, { projectId: string | null; name: string; rows: MetricDay[] }>();
   for (const r of rows) {
-    // Apps without a project share one «Без проекта» block.
+    // An app without a project is a product of its own: its numbers never mix with another app's.
     const o = owner(r.app);
-    const key = o.projectId ?? NO_PROJECT;
+    const key = o.projectId ?? `app:${r.app}`;
     const g = groups.get(key) ?? { ...o, rows: [] };
     groups.set(key, g);
     g.rows.push(r);
@@ -179,9 +208,14 @@ export function summarize(rows: MetricDay[], owner: Owner, days: 7 | 28 | 90, to
     const has = (s: MetricSource) => sources.includes(s);
     // A source a day or two behind (Apple publishes sales the next morning in California) is
     // compared over equal periods ending at its last day; longer silence counts as nothing.
+    const lastOf = (s: MetricSource): string | undefined => {
+      const read = readUntil[s];
+      if (read) return read < end ? read : end;
+      return g.rows.filter((r) => r.source === s && r.day <= end).map((r) => r.day).sort().at(-1);
+    };
     const lag = new Map<MetricSource, number>();
     for (const s of sources) {
-      const last = g.rows.filter((r) => r.source === s && r.day <= end).map((r) => r.day).sort().at(-1);
+      const last = lastOf(s);
       const behind = last ? Math.round((Date.parse(end) - Date.parse(last)) / DAY) : 0;
       lag.set(s, behind >= 1 && behind <= MAX_LAG_DAYS ? behind : 0);
     }
@@ -194,9 +228,15 @@ export function summarize(rows: MetricDay[], owner: Owner, days: 7 | 28 | 90, to
     const prev = within(prevStart, prevEnd);
 
     const total = (set: MetricDay[], m: MetricName): number => set.filter((r) => r.metric === m).reduce((a, r) => a + r.value, 0);
+    // A level is each app's last day in the period, added up over the product's apps.
     const level = (set: MetricDay[], m: MetricName): number => {
-      const last = set.filter((r) => r.metric === m).sort((a, b) => a.day.localeCompare(b.day)).at(-1);
-      return last?.value ?? 0;
+      const last = new Map<string, MetricDay>();
+      for (const r of set) {
+        if (r.metric !== m) continue;
+        const seen = last.get(r.app);
+        if (!seen || r.day > seen.day) last.set(r.app, r);
+      }
+      return [...last.values()].reduce((a, r) => a + r.value, 0);
     };
     const pick = (set: MetricDay[], m: MetricName) => (LEVELS.has(m) ? level(set, m) : total(set, m));
     const metricOf = (s: MetricSource, m: MetricName) => kpi(has(s) ? pick(cur, m) : null, has(s) ? pick(prev, m) : null);
@@ -224,7 +264,7 @@ export function summarize(rows: MetricDay[], owner: Owner, days: 7 | 28 | 90, to
 
     const dataUntil: Partial<Record<MetricSource, string>> = {};
     for (const s of sources) {
-      const last = g.rows.filter((r) => r.source === s && r.day <= end).map((r) => r.day).sort().at(-1);
+      const last = lastOf(s);
       if (last) dataUntil[s] = last;
     }
 
@@ -282,7 +322,7 @@ export function digestLines(rows: MetricDay[], owner: Owner, today: Date): strin
   for (const r of rows) {
     if (r.day !== yesterday && r.day !== before) continue;
     const o = owner(r.app);
-    const key = o.projectId ?? NO_PROJECT;
+    const key = o.projectId ?? `app:${r.app}`;
     const g = groups.get(key) ?? { name: o.name, rows: [] };
     groups.set(key, g);
     g.rows.push(r);

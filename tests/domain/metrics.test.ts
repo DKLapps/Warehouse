@@ -159,6 +159,35 @@ describe('summarize', () => {
     expect(tenra.daily[2]).toEqual({ day: '2026-11-20', installs: 11, trials: 2, adSpend: 9 });
   });
 
+  it('MRR and actives add up the last day of each app, not the last row of one of them', () => {
+    const two = appOwner([{ id: 'p-tenra', name: 'Tenra', storeUrl: null }], {
+      a: { name: 'Tenra', projectId: null },
+      b: { name: 'Tenra Pro', projectId: 'p-tenra' },
+    });
+    const p = summarize(
+      [d('rc:a', 'mrr', '2026-11-23', 10), d('rc:a', 'mrr', '2026-11-24', 12), d('rc:b', 'mrr', '2026-11-22', 5), d('rc:a', 'actives', '2026-11-24', 3), d('rc:b', 'actives', '2026-11-24', 2)],
+      two,
+      7,
+      NOW,
+    )[0]!;
+    expect(p.mrr.value).toEqual({ amount: 17, currency: 'USD' });
+    expect(p.actives.value).toBe(5);
+  });
+
+  it('apps without a project are separate products: one app\'s spend is not divided by another\'s trials', () => {
+    const o = appOwner([], { r1: { name: 'Other', projectId: null } }, [{ id: '424242', name: 'Paws World', projectId: null }]);
+    const ps = summarize([...each('424242', 'ad_spend', 18, 24, 1), d('rc:r1', 'trials_new', '2026-11-20', 7)], o, 7, NOW);
+    expect(ps.map((p) => p.name).sort()).toEqual(['Other', 'Paws World']);
+    expect(ps.every((p) => p.projectId === null && p.costPerTrial === null)).toBe(true);
+  });
+
+  it('a source\'s last read day, when known, is its «data until» and sets its lag, even on days with no sales', () => {
+    const p = summarize(each(DALADA_APP, 'installs', 10, 20, 2), owner, 7, NOW, { appstore_sales: '2026-11-23' })[0]!;
+    expect(p.dataUntil).toEqual({ appstore_sales: '2026-11-23' });
+    // Lag 1: the period is 17–23 November.
+    expect(p.installs.value).toBe(8);
+  });
+
   it('prices are not mixed across currencies: spend in KZT over trials stays KZT', () => {
     const p = summarize([...each(TENRA_APP, 'ad_spend', 18, 24, 1000, 'KZT'), d(RC, 'trials_new', '2026-11-20', 2)], owner, 7, NOW)[0]!;
     expect(p.costPerTrial).toEqual({ amount: 3500, currency: 'KZT' });
@@ -207,5 +236,10 @@ describe('ownerFromDocs', () => {
     );
     expect(o(TENRA_APP)).toEqual({ projectId: 'p-tenra', name: 'Tenra' });
     expect(o(DALADA_APP)).toEqual({ projectId: null, name: 'Без проекта' });
+  });
+
+  it('an app the App Store team lists with a project belongs to it even without a passport link', () => {
+    const o = ownerFromDocs([{ id: 'p-dalada', name: 'Dalada' }], [], [], {}, [{ id: DALADA_APP, name: 'Dalada: Fishing', projectId: 'p-dalada' }]);
+    expect(o(DALADA_APP)).toEqual({ projectId: 'p-dalada', name: 'Dalada' });
   });
 });
