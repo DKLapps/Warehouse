@@ -29,6 +29,20 @@ export interface GithubApp {
    * them with `all`. An unchanged docs tree costs one call; a changed one, a call per changed file.
    */
   syncDocs(store: Store, now: Date, opts?: { all?: boolean }): Promise<{ read: number; changed: number }>;
+  /** File names in a folder of the repository's default branch; none for a missing folder. */
+  listFiles(repo: string, dir: string): Promise<string[]>;
+  /**
+   * Commits a new file to a branch. Resolves with the file's page on GitHub; rejects with
+   * `exists` when the path is taken, `denied` when the app may not write there.
+   */
+  createFile(repo: string, branch: string, path: string, content: string, message: string): Promise<string>;
+}
+
+/** Why a file could not be written. */
+export class WriteError extends Error {
+  constructor(readonly reason: 'exists' | 'denied' | 'failed') {
+    super(`write ${reason}`);
+  }
 }
 
 interface TreeEntry {
@@ -87,7 +101,7 @@ export function createGithubApp(config: {
     return `${head}.${claims}.${b64(signature)}`;
   }
 
-  async function request(method: string, path: string, token: string): Promise<Response> {
+  async function request(method: string, path: string, token: string, body?: unknown): Promise<Response> {
     const res = await fetchImpl(`${API}${path}`, {
       method,
       headers: {
@@ -95,7 +109,9 @@ export function createGithubApp(config: {
         accept: 'application/vnd.github+json',
         'x-github-api-version': '2022-11-28',
         'user-agent': 'warehouse-dispatch',
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
@@ -285,7 +301,43 @@ export function createGithubApp(config: {
     };
   }
 
+  /** The token of the installation that holds the repository, or null when the app is not in it. */
+  async function tokenFor(repo: string): Promise<string | null> {
+    const lower = repo.toLowerCase();
+    return (await load()).find((i) => i.repos.some((r) => r.full_name.toLowerCase() === lower))?.token ?? null;
+  }
+
+  const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
   return {
+    async listFiles(repo, dir) {
+      const token = await tokenFor(repo);
+      if (!token) return [];
+      const list = await callOrNull<{ name: string; type: string }[]>('GET', `/repos/${repo}/contents/${enc(dir)}`, token);
+      return Array.isArray(list) ? list.filter((e) => e.type === 'file').map((e) => e.name) : [];
+    },
+
+    async createFile(repo, branch, path, content, message) {
+      const token = await tokenFor(repo);
+      if (!token) throw new WriteError('denied');
+      try {
+        const res = await request('PUT', `/repos/${repo}/contents/${enc(path)}`, token, {
+          message,
+          branch,
+          content: Buffer.from(content, 'utf8').toString('base64'),
+        });
+        const out = (await res.json()) as { content?: { html_url?: string } };
+        return out.content?.html_url ?? `https://github.com/${repo}/blob/${branch}/${path}`;
+      } catch (err) {
+        if (err instanceof GithubError) {
+          // GitHub answers 422 when the file exists (no sha given), 403 or 404 without the right to write.
+          if (err.status === 422) throw new WriteError('exists');
+          if (err.status === 403 || err.status === 404) throw new WriteError('denied');
+        }
+        throw new WriteError('failed');
+      }
+    },
+
     async syncDocs(store, now, opts = {}) {
       const tokens = new Map<string, string>();
       for (const inst of await load()) for (const info of inst.repos) tokens.set(info.full_name, inst.token);

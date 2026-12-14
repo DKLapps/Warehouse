@@ -30,6 +30,8 @@ const deps = (over: Partial<OwnerDeps> = {}): OwnerDeps => ({
     flushedSince: async () => true,
     bufferedSince: async () => [],
     syncDocs: async () => ({ read: 0, changed: 0 }),
+    listFiles: async () => [],
+    createFile: async () => '',
   },
   ...over,
 });

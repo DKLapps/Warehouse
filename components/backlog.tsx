@@ -1,5 +1,6 @@
 'use client';
 
+import { CaptureButton } from './capture';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { daysTo, type BacklogView, type DecisionRow, type PlanRow, type ProjectBacklog, type TaskRow } from '@/lib/domain/backlog';
@@ -99,6 +100,7 @@ export function Backlog() {
       aside={
         <>
           <span className={offline ? 'text-destructive' : undefined}>{offline ? 'нет связи' : view ? read : 'загрузка…'}</span>
+          <CaptureButton />
         </>
       }
     >

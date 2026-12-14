@@ -56,8 +56,10 @@ GitHub Apps → New GitHub App:
 - **Callback URL:** `<адрес>/auth/callback`
 - **Request user authorization (OAuth) during installation:** выключено
 - **Webhook URL:** `<адрес>/api/github/webhook`; **Webhook secret:** значение `GITHUB_WEBHOOK_SECRET`
-- **Repository permissions:** Pull requests — Read-only; Contents — Read-only (документы `docs/`
-  и стандарт репозиториев); Metadata — Read-only
+- **Repository permissions:** Pull requests — Read-only; Contents — Read and write (читает
+  документы `docs/` и стандарт репозиториев, пишет записи «Записать» коммитом в
+  `docs/backlog/`); Metadata — Read-only. После смены права его надо принять в установке
+  приложения (организация → Settings → GitHub Apps)
 - **Account permissions:** никаких (для входа достаточно публичного id аккаунта)
 - **Subscribe to events:** Pull request, Push (по желанию ещё Repository: переименование
   репозитория применится сразу; без него его подхватит часовая сверка — по id репозитория).
@@ -85,6 +87,12 @@ Dalada, Platina, DesignKit, AutoParts4x4.
      --data-urlencode "secret_token=<TELEGRAM_WEBHOOK_SECRET>" \
      --data-urlencode 'allowed_updates=["message"]'
    ```
+
+3. Привязать чат: «Настройки» → Telegram → код, отправить боту `/start <код>`.
+
+Из привязанного чата любое сообщение без `/` бот записывает идеей в `docs/backlog/` проекта:
+`Tenra: текст` — в Tenra, без имени проекта — в Warehouse; отвечает ссылкой на файл. Сообщения
+из других чатов он молча пропускает.
 
 ## 6. Сессии Claude
 

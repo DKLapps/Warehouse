@@ -7,6 +7,8 @@ export interface TelegramWebhookDeps {
   now: Date;
   secret: string;
   reply: (chatId: string, text: string) => Promise<unknown>;
+  /** Writes the owner's message down as an idea and says what came of it. */
+  capture?: (text: string) => Promise<string>;
 }
 
 const Update = z.object({
@@ -23,8 +25,9 @@ const same = (a: string, b: string) => {
 };
 
 /**
- * The bot listens for one thing: `/start <code>` from a private chat, with the one-time code the
- * settings page shows. That binds the owner's chat. Everything else is ignored in silence, and
+ * The bot listens for two things in a private chat: `/start <code>` with the one-time code the
+ * settings page shows, which binds the owner's chat; and, from that bound chat only, any text that
+ * is not a command, which it writes down as an idea. Everything else is ignored in silence, and
  * always with a 200, so Telegram does not keep redelivering it.
  */
 export async function handleTelegramWebhook(req: Request, deps: TelegramWebhookDeps): Promise<Response> {
@@ -41,13 +44,23 @@ export async function handleTelegramWebhook(req: Request, deps: TelegramWebhookD
   const update = Update.safeParse(json);
   if (!update.success || update.data.message.chat.type !== 'private') return ok;
 
-  const m = /^\/start\s+(\S+)\s*$/.exec(update.data.message.text);
+  const text = update.data.message.text;
+  const chatId = String(update.data.message.chat.id);
+  const settings = await deps.store.getSettings();
+  if (!text.startsWith('/')) {
+    if (deps.capture && settings.telegramChatId !== null && same(chatId, settings.telegramChatId)) {
+      const answer = await deps.capture(text).catch(() => 'Не получилось записать, попробуйте ещё раз позже.');
+      await deps.reply(chatId, answer).catch(() => {});
+    }
+    return ok;
+  }
+
+  const m = /^\/start\s+(\S+)\s*$/.exec(text);
   if (!m?.[1]) return ok;
 
-  const link = (await deps.store.getSettings()).telegramLinkCode;
+  const link = settings.telegramLinkCode;
   if (!link || link.expiresAt.getTime() <= deps.now.getTime() || !same(m[1], link.code)) return ok;
 
-  const chatId = String(update.data.message.chat.id);
   await deps.store.patchSettings({ telegramChatId: chatId, telegramLinkCode: null });
   await deps.reply(chatId, 'Готово, уведомления Warehouse будут приходить сюда.').catch(() => {});
   return ok;

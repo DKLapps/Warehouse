@@ -1,5 +1,6 @@
 'use client';
 
+import { CaptureButton } from './capture';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { CheckCircle2, CircleHelp, XCircle } from 'lucide-react';
@@ -42,6 +43,7 @@ export function ProjectPage() {
           <Link href="/projects" className={link}>
             все проекты
           </Link>
+          {live && <CaptureButton projectId={live.id} />}
         </>
       }
     >
