@@ -38,6 +38,8 @@ beforeEach(async () => {
       if (docsError) throw new Error(docsError);
       return { read: 1, changed: 1 };
     },
+    listFiles: async () => [],
+    createFile: async () => '',
   };
   docsError = null;
   docsLog = [];

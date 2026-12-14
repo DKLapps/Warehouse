@@ -1,5 +1,6 @@
 'use client';
 
+import { CaptureButton } from './capture';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -34,6 +35,7 @@ export function Overview() {
           <a href="/feedback" className={link} data-testid="feedback-link">
             Отзывы
           </a>
+          <CaptureButton />
         </>
       }
     >

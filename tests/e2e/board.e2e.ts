@@ -84,6 +84,7 @@ describe('a stranger', () => {
     ['GET', '/api/settings'],
     ['POST', '/api/settings'],
     ['POST', '/api/items/anything'],
+    ['POST', '/api/capture'],
     ['POST', '/api/github/webhook'],
     ['POST', '/api/telegram/webhook'],
     ['POST', '/api/cron/tick'],
@@ -247,5 +248,40 @@ describe('the owner’s overview', () => {
     await page.goto(BASE);
     await page.getByTestId('attention-row').first().waitFor();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/overview-desktop-dark.png`, fullPage: true });
+  });
+});
+
+describe('writing a task or an idea down', () => {
+  it('the form sends the text and the project, and links the file it became', async () => {
+    const { page } = await signedIn(BOARD, { width: 1280, height: 900, scale: SHOTS ? 2 : 1 });
+    const sent: unknown[] = [];
+    await page.route('**/api/capture', (route) => {
+      sent.push(JSON.parse(route.request().postData() ?? 'null'));
+      return route.fulfill({
+        status: 201,
+        json: { ok: true, url: 'https://github.com/DKLapps/Tenra/blob/main/docs/backlog/2026-12-14-vidzhet-balansa.md', title: 'Виджет баланса', project: 'Tenra' },
+      });
+    });
+    await page.goto(BASE);
+    await page.getByTestId('capture-open').click();
+    await page.getByTestId('capture-project').selectOption({ label: 'Tenra' });
+    await page.getByTestId('capture-text').fill('Виджет баланса\nНа главном экране');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/capture-form.png` });
+    await page.getByTestId('capture-send').click();
+    await page.getByTestId('capture-outcome').waitFor();
+    expect(sent).toEqual([{ text: 'Виджет баланса\nНа главном экране', projectId: 'p-tenra' }]);
+    expect(await page.getByTestId('capture-outcome').textContent()).toContain('Записано в Tenra');
+    expect(await page.getByTestId('capture-text').inputValue()).toBe('');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/capture-done.png` });
+  });
+
+  it('without the right to write it says which right the app needs', async () => {
+    const { page } = await signedIn(BOARD);
+    await page.route('**/api/capture', (route) => route.fulfill({ status: 403, json: { ok: false, reason: 'denied' } }));
+    await page.goto(BASE);
+    await page.getByTestId('capture-open').click();
+    await page.getByTestId('capture-text').fill('Идея');
+    await page.getByTestId('capture-send').click();
+    expect(await page.getByTestId('capture-outcome').textContent()).toContain('Contents: Read and write');
   });
 });

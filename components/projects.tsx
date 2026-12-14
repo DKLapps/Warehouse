@@ -1,5 +1,6 @@
 'use client';
 
+import { CaptureButton } from './capture';
 import Link from 'next/link';
 import { projectCards, type ProjectCard, type TaskSegments } from '@/lib/domain/overview';
 import { cn } from '@/lib/utils';
@@ -31,6 +32,7 @@ export function Projects() {
           <>
             <span data-testid="last-audit">{audit ? `последний аудит: ${audit}` : 'аудита ещё не было'}</span>
             <SmallButton onClick={() => handOff(AUDIT_PROMPT)}>Провести аудит</SmallButton>
+            <CaptureButton />
           </>
         )
       }

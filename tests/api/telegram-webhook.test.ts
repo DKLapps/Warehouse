@@ -102,3 +102,47 @@ describe('Telegram webhook', () => {
     expect((await store.getSettings()).telegramChatId).toBe('4242');
   });
 });
+
+describe('writing an idea down from Telegram', () => {
+  let captured: string[];
+  const capture = async (text: string) => {
+    captured.push(text);
+    return 'Записал: «Виджет»';
+  };
+  beforeEach(() => {
+    captured = [];
+  });
+
+  it('a message in the bound chat is written down, and the bot says how it went', async () => {
+    await store.patchSettings({ telegramChatId: '4242' });
+    const res = await handle(post(update('Tenra: виджет')), { capture });
+    expect(res.status).toBe(200);
+    expect(captured).toEqual(['Tenra: виджет']);
+    expect(replies).toEqual([{ chatId: '4242', text: 'Записал: «Виджет»' }]);
+  });
+
+  it('a stranger’s message, a group chat and a command are not written down', async () => {
+    await store.patchSettings({ telegramChatId: '4242' });
+    await handle(post(update('спам', { id: 777, type: 'private' })), { capture });
+    await handle(post(update('спам', { id: 4242, type: 'group' })), { capture });
+    await handle(post(update('/help')), { capture });
+    expect(captured).toEqual([]);
+    expect(replies).toEqual([]);
+  });
+
+  it('before any chat is bound nothing is written down', async () => {
+    await handle(post(update('идея')), { capture });
+    expect(captured).toEqual([]);
+  });
+
+  it('a failure is told in words, still with a 200', async () => {
+    await store.patchSettings({ telegramChatId: '4242' });
+    const res = await handle(post(update('идея')), {
+      capture: async () => {
+        throw new Error('boom');
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(replies[0]?.text).toContain('Не получилось записать');
+  });
+});
