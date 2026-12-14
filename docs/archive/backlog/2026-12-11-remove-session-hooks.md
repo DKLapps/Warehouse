@@ -1,12 +1,12 @@
 ---
-status: in-progress
+status: done
 type: chore
 priority: 2
 size: m
 created: 2026-12-11
 updated: 2026-12-14
-branch: claude/project-thread-hf5hmz
 plan: plans/2026-12-11-product-focus.md
+pr: 50
 ---
 # Убрать хук отчёта сессий из стандарта и проектов
 
