@@ -98,11 +98,19 @@ describe('business', () => {
     expect(await page.getByTestId('metrics-product').first().textContent()).toContain('Tenra');
     expect(await page.getByTestId('metrics-chart').count()).toBe(2);
     const funnel = await page.getByTestId('metrics-funnel').first().textContent();
-    expect(funnel).toContain('показы');
-    expect(funnel).toContain('платные');
-    expect(funnel).toContain('прошли онбординг');
-    expect(await page.getByTestId('metrics-app').first().textContent()).toContain('Активных в день');
-    expect(await page.getByTestId('metrics-product').first().textContent()).toContain('ROAS');
+    expect(funnel).toContain('Увидели рекламу');
+    expect(funnel).toContain('Оплатили');
+    // Three or four headline numbers lead; the in-app funnel and the prices wait under «Подробнее».
+    const tenra = page.getByTestId('metrics-product').first();
+    const heads = await tenra.getByTestId('metric-tile').allTextContents();
+    expect(heads.length).toBeLessThanOrEqual(4);
+    expect(heads.join(' ')).toContain('Итог');
+    expect(heads.join(' ')).toContain('окупилась на');
+    expect(heads.join(' ')).not.toContain('новое');
+    expect(await tenra.getByTestId('metrics-app').isVisible()).toBe(false);
+    await tenra.getByText('Подробнее').click();
+    expect(await tenra.getByTestId('metrics-app').textContent()).toContain('Прошли онбординг');
+    expect(await tenra.getByTestId('metrics-app').textContent()).toContain('Активных в день');
     expect(await page.getByTestId('metrics-behind').textContent()).toContain('Продажи App Store: данные до 23 нояб.');
     expect(await page.getByTestId('metrics-sources').textContent()).toContain('Apple Ads token: HTTP 401');
     expect(await noSidewaysScroll(page)).toBe(true);

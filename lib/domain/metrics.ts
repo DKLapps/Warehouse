@@ -372,6 +372,15 @@ export function trialCostAlerts(products: ProductMetrics[], limit: number): { pr
 }
 
 /** «$9», «$20,7», «1 500 KZT». */
+/** What the period earned after paying for ads: revenue less ad spend, in one currency; null without ads. */
+export function adResult(p: { revenue: { value: Money | null }; adSpend: { value: Money | null } }): Money | null {
+  const spend = p.adSpend.value;
+  if (!spend) return null;
+  const revenue = p.revenue.value ?? { amount: 0, currency: spend.currency };
+  if (revenue.currency !== spend.currency) return null;
+  return { amount: Math.round((revenue.amount - spend.amount) * 100) / 100, currency: spend.currency };
+}
+
 export function formatMoney(m: Money): string {
   const n = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: Math.abs(m.amount) < 100 ? 2 : 0 }).format(m.amount);
   return m.currency === 'USD' ? `$${n.replace(/\s/g, ' ')}` : `${n.replace(/\s/g, ' ')} ${m.currency}`;
