@@ -323,11 +323,12 @@ describe('tick collects metrics', () => {
       metrics: {
         revenuecat: null,
         ads: null,
+        posthog: null,
         appstore: { fetchDay: async (d) => [{ app: '1', source: 'appstore_sales', metric: 'installs', day: d, value: 42, unit: 'count' }] },
       },
     });
     const body = (await res.json()) as { metrics?: Record<string, string> };
-    expect(body.metrics).toEqual({ revenuecat: 'not configured', appstore_sales: 'ok', apple_ads: 'not configured' });
+    expect(body.metrics).toEqual({ revenuecat: 'not configured', appstore_sales: 'ok', apple_ads: 'not configured', posthog: 'not configured' });
     expect(JSON.stringify(body)).not.toContain('42');
     expect((await store.loadMetricDays('2026-01-01')).length).toBeGreaterThan(0);
   });

@@ -16,7 +16,7 @@ const deps = (over: Partial<MetricsDeps> = {}): MetricsDeps => ({
   store,
   now: NOW,
   isOwner: async () => owner,
-  configured: { revenuecat: true, appstore_sales: true, apple_ads: false },
+  configured: { revenuecat: true, appstore_sales: true, apple_ads: false, posthog: false },
   ...over,
 });
 const get = (days = '7') => new Request(`https://w.example/api/metrics?days=${days}`);
@@ -61,6 +61,7 @@ describe('GET /api/metrics', () => {
       expect.objectContaining({ source: 'revenuecat', configured: true, lastOkAt: null, dataUntil: null }),
       expect.objectContaining({ source: 'appstore_sales', configured: true, lastOkAt: NOW.toISOString(), dataUntil: '2026-11-20' }),
       expect.objectContaining({ source: 'apple_ads', configured: false }),
+      expect.objectContaining({ source: 'posthog', configured: false }),
     ]);
   });
 

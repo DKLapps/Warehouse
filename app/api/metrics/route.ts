@@ -12,7 +12,7 @@ export async function GET(req: Request): Promise<Response> {
     store,
     now,
     isOwner,
-    configured: { revenuecat: clients.revenuecat !== null, appstore_sales: clients.appstore !== null, apple_ads: clients.ads !== null },
+    configured: { revenuecat: clients.revenuecat !== null, appstore_sales: clients.appstore !== null, apple_ads: clients.ads !== null, posthog: clients.posthog !== null },
   });
   if (res.ok) after(heartbeat);
   return res;

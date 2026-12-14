@@ -167,10 +167,12 @@ function MetricsBlock({ view, send }: { view: SettingsView; send: Send }) {
       </form>
       {m.revenuecatProjects.length > 0 && (
         <div className="flex flex-col gap-2 border-t pt-3">
-          <span className="text-xs text-muted-foreground">Проекты RevenueCat. Без выбора — проект с тем же именем.</span>
+          <span className="text-xs text-muted-foreground">Проекты RevenueCat и PostHog. Без выбора — проект с тем же именем.</span>
           {m.revenuecatProjects.map((rc) => (
             <label key={rc.id} className="flex flex-wrap items-center gap-2">
-              <span className="min-w-56 flex-1">{rc.name}</span>
+              <span className="min-w-56 flex-1">
+                {rc.name} <span className="text-muted-foreground">{rc.id.startsWith('ph:') ? 'PostHog' : 'RevenueCat'}</span>
+              </span>
               <NativeSelect
                 aria-label={`Проект для ${rc.name}`}
                 value={rc.projectId ?? ''}
@@ -187,7 +189,7 @@ function MetricsBlock({ view, send }: { view: SettingsView; send: Send }) {
           ))}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Откуда цифры и когда собраны — на странице «Метрики».</p>
+      <p className="text-xs text-muted-foreground">Откуда цифры и когда собраны — на странице «Бизнес».</p>
     </Block>
   );
 }

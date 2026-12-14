@@ -3,6 +3,7 @@ import { addDays, isoDay, type MetricDay, type MetricSource } from '@/lib/domain
 import type { Store } from '@/lib/store/store';
 import { adsConfig, fetchAdsDays } from './apple-ads';
 import { appStoreConfig, fetchSalesDay } from './appstore';
+import { fetchPostHog, posthogConfig } from './posthog';
 import { fetchRevenueCat, revenuecatKeys } from './revenuecat';
 
 /** What the collector needs from the sources; null for a source without keys. */
@@ -10,6 +11,7 @@ export interface MetricClients {
   revenuecat: { keys: string[]; fetch: (key: string, from: string, to: string) => ReturnType<typeof fetchRevenueCat> } | null;
   appstore: { fetchDay: (day: string) => Promise<MetricDay[] | 'not_yet'> } | null;
   ads: { fetch: (from: string, to: string) => Promise<MetricDay[]> } | null;
+  posthog: { fetch: (from: string, to: string) => ReturnType<typeof fetchPostHog> } | null;
 }
 
 /** The clients the environment has keys for. */
@@ -17,10 +19,12 @@ export function metricClients(env: Record<string, string | undefined> = process.
   const keys = revenuecatKeys(env);
   const asc = appStoreConfig(env);
   const ads = adsConfig(env);
+  const ph = posthogConfig(env);
   return {
     revenuecat: keys.length > 0 ? { keys, fetch: (key, from, to) => fetchRevenueCat(key, from, to) } : null,
     appstore: asc ? { fetchDay: (day) => fetchSalesDay(asc, day) } : null,
     ads: ads ? { fetch: (from, to) => fetchAdsDays(ads, from, to) } : null,
+    posthog: ph ? { fetch: (from, to) => fetchPostHog(ph, from, to) } : null,
   };
 }
 
@@ -149,6 +153,37 @@ export async function collectMetrics(store: Store, now: Date, clients: MetricCli
       errors.push(message(err));
     }
     out.apple_ads = await finish('apple_ads', errors, worked);
+  }
+
+  // PostHog: every project the key sees; its name is kept next to RevenueCat's, as `ph:<id>`.
+  if (!clients.posthog) out.posthog = 'not configured';
+  else if (backingOff('posthog')) out.posthog = 'skipped';
+  else {
+    const errors: string[] = [];
+    let worked = false;
+    try {
+      const w = await window('posthog');
+      if (w) {
+        const got = await clients.posthog.fetch(w.from, w.to);
+        await store.upsertMetricDays(got.flatMap((g) => g.days));
+        await store.markMetricReads('posthog', daysOf(w.from, w.to), true, now);
+        worked = true;
+        const projects = { ...(await store.getSettings()).revenuecatProjects };
+        let named = false;
+        for (const { project } of got) {
+          const key = `ph:${project.id}`;
+          const known = projects[key];
+          if (!known || known.name !== project.name) {
+            projects[key] = { name: project.name, projectId: known?.projectId ?? null };
+            named = true;
+          }
+        }
+        if (named) await store.patchSettings({ revenuecatProjects: projects }).catch(() => {});
+      }
+    } catch (err) {
+      errors.push(message(err));
+    }
+    out.posthog = await finish('posthog', errors, worked);
   }
 
   return out;

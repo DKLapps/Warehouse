@@ -32,6 +32,7 @@ const SOURCE_NAME: Record<MetricSource, string> = {
   revenuecat: 'RevenueCat',
   appstore_sales: 'Продажи App Store',
   apple_ads: 'Apple Ads',
+  posthog: 'PostHog',
 };
 const SETUP_URL = 'https://github.com/DKLapps/Warehouse/blob/main/docs/setup.md#метрики';
 
@@ -92,7 +93,7 @@ function Tile({ label, kpi, hint }: { label: string; kpi: KPI; hint?: string }) 
   );
 }
 
-type Series = 'installs' | 'adInstalls' | 'trials' | 'paid' | 'adSpend' | 'revenue';
+type Series = 'installs' | 'adInstalls' | 'trials' | 'paid' | 'adSpend' | 'revenue' | 'appActive';
 const SERIES: Record<Series, { label: string; source: MetricSource; money?: boolean }> = {
   installs: { label: 'Установки', source: 'appstore_sales' },
   adInstalls: { label: 'Из рекламы', source: 'apple_ads' },
@@ -100,6 +101,7 @@ const SERIES: Record<Series, { label: string; source: MetricSource; money?: bool
   paid: { label: 'Платные', source: 'revenuecat' },
   adSpend: { label: 'Реклама', source: 'apple_ads', money: true },
   revenue: { label: 'Выручка', source: 'revenuecat', money: true },
+  appActive: { label: 'Активные', source: 'posthog' },
 };
 
 function DailyChart({ p }: { p: ProductMetrics }) {
@@ -183,7 +185,7 @@ function Funnel({ p }: { p: ProductMetrics }) {
   const has = (s: MetricSource) => p.sources.includes(s);
   const ads = has('apple_ads');
   const app = has('appstore_sales') || has('revenuecat');
-  if (!ads && !app) return null;
+  if (!ads && !app && !has('posthog')) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="metrics-funnel">
       {ads && (
@@ -206,6 +208,13 @@ function Funnel({ p }: { p: ProductMetrics }) {
           )}
         </ol>
       )}
+      {has('posthog') && (
+        <ol className="flex flex-wrap items-end gap-x-2 gap-y-1" aria-label="В приложении">
+          <Step label="новые в PostHog" value={p.appNewUsers.value} />
+          <Step label="прошли онбординг" value={p.appOnboarded.value} rate={p.onboardRate} />
+          <Step label="видели paywall" value={p.appPaywall.value} rate={p.paywallRate} />
+        </ol>
+      )}
       {ads && has('appstore_sales') && (
         <p className="text-xs text-muted-foreground">
           Apple Ads считает установку в день тапа и вместе с повторными, App Store — в день загрузки: числа могут не сойтись.
@@ -219,7 +228,7 @@ const times = (n: number) => `×${new Intl.NumberFormat('ru-RU', { maximumFracti
 
 function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) {
   const has = (s: MetricSource) => p.sources.includes(s);
-  const missing = (['appstore_sales', 'revenuecat', 'apple_ads'] as MetricSource[]).filter((s) => !has(s));
+  const missing = (['appstore_sales', 'revenuecat', 'apple_ads', 'posthog'] as MetricSource[]).filter((s) => !has(s));
   const prices: { label: string; value: string; warn?: boolean }[] = [];
   if (p.costPerInstall) prices.push({ label: 'Установка из рекламы (CPI)', value: formatMoney(p.costPerInstall) });
   if (p.costPerTrial) {
@@ -271,6 +280,12 @@ function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) 
                 <span className="text-xs text-muted-foreground">выручка на $1 рекламы</span>
               </div>
             )}
+          </div>
+        )}
+        {has('posthog') && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="metrics-app">
+            <Tile label="Активных в день" kpi={p.appActive} hint="в среднем, PostHog" />
+            <Tile label="Ошибки в приложении" kpi={p.appErrors} />
           </div>
         )}
         <Funnel p={p} />

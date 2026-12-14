@@ -10,7 +10,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // Invented numbers, in the shape the endpoint gives: 7 days before 25 November.
 const NOW = new Date('2026-11-25T07:00:00Z');
-const SRC: Partial<Record<MetricName, MetricSource>> = { installs: 'appstore_sales', ad_impressions: 'apple_ads', ad_taps: 'apple_ads', paid_new: 'revenuecat', ad_installs: 'apple_ads', ad_spend: 'apple_ads', trials_new: 'revenuecat', actives: 'revenuecat', mrr: 'revenuecat', revenue_net: 'revenuecat' };
+const SRC: Partial<Record<MetricName, MetricSource>> = { app_active: 'posthog', app_new_users: 'posthog', app_onboarded: 'posthog', app_paywall: 'posthog', app_errors: 'posthog', installs: 'appstore_sales', ad_impressions: 'apple_ads', ad_taps: 'apple_ads', paid_new: 'revenuecat', ad_installs: 'apple_ads', ad_spend: 'apple_ads', trials_new: 'revenuecat', actives: 'revenuecat', mrr: 'revenuecat', revenue_net: 'revenuecat' };
 const rows: MetricDay[] = [];
 for (let n = 11; n <= 24; n++) {
   const day = `2026-11-${n}`;
@@ -24,6 +24,10 @@ for (let n = 11; n <= 24; n++) {
   if (n % 4 === 0) add('rc:p1', 'paid_new', 1);
   if (n % 4 === 0) add('rc:p1', 'revenue_net', 20);
   add('rc:p1', 'mrr', 3.2);
+  add('ph:806327', 'app_active', 12 + (n % 3));
+  add('ph:806327', 'app_new_users', 8);
+  add('ph:806327', 'app_onboarded', 3);
+  add('ph:806327', 'app_paywall', 2);
   add('rc:p1', 'trials_new', n % 3 === 0 ? 1 : 0);
   if (n < 24) add('6817603558', 'installs', 2 + (n % 2));
 }
@@ -32,7 +36,7 @@ const owner = appOwner(
     { id: 'p-tenra', name: 'Tenra', storeUrl: 'https://apps.apple.com/app/id6761530361' },
     { id: 'p-dalada', name: 'Dalada', storeUrl: 'https://apps.apple.com/kz/app/dalada/id6817603558' },
   ],
-  { p1: { name: 'Tenra', projectId: null } },
+  { p1: { name: 'Tenra', projectId: null }, 'ph:806327': { name: 'Tenra', projectId: null } },
 );
 const products = summarize(rows, owner, 7, NOW);
 const METRICS = {
@@ -44,6 +48,7 @@ const METRICS = {
     { source: 'revenuecat', configured: true, lastOkAt: '2026-11-25T06:10:00Z', lastErrorAt: null, note: null, dataUntil: '2026-11-24' },
     { source: 'appstore_sales', configured: true, lastOkAt: '2026-11-25T06:11:00Z', lastErrorAt: null, note: null, dataUntil: '2026-11-24' },
     { source: 'apple_ads', configured: true, lastOkAt: null, lastErrorAt: '2026-11-25T06:12:00Z', note: 'Apple Ads token: HTTP 401', dataUntil: null },
+    { source: 'posthog', configured: true, lastOkAt: '2026-11-25T06:13:00Z', lastErrorAt: null, note: null, dataUntil: '2026-11-24' },
   ],
 };
 const NOTHING = { ...METRICS, products: [], sources: METRICS.sources.map((s) => ({ ...s, configured: false, lastOkAt: null, lastErrorAt: null, note: null })) };
@@ -95,6 +100,8 @@ describe('business', () => {
     const funnel = await page.getByTestId('metrics-funnel').first().textContent();
     expect(funnel).toContain('показы');
     expect(funnel).toContain('платные');
+    expect(funnel).toContain('прошли онбординг');
+    expect(await page.getByTestId('metrics-app').first().textContent()).toContain('Активных в день');
     expect(await page.getByTestId('metrics-product').first().textContent()).toContain('ROAS');
     expect(await page.getByTestId('metrics-behind').textContent()).toContain('Продажи App Store: данные до 23 нояб.');
     expect(await page.getByTestId('metrics-sources').textContent()).toContain('Apple Ads token: HTTP 401');
