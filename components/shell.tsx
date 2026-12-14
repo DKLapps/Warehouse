@@ -19,7 +19,7 @@ const NAV = [
   { href: '/projects', label: 'Проекты', short: 'Проекты', icon: FolderKanban },
   { href: '/backlog', label: 'Задачи и планы', short: 'Задачи', icon: ListTodo },
   { href: '/week', label: 'Неделя', short: 'Неделя', icon: CalendarRange, tab: false },
-  { href: '/metrics', label: 'Метрики', short: 'Метрики', icon: LineChart },
+  { href: '/business', label: 'Бизнес', short: 'Бизнес', icon: LineChart },
   { href: '/feedback', label: 'Отзывы', short: 'Отзывы', icon: MessageSquareText, tab: false },
   { href: '/guides', label: 'Гайдлайны', short: 'Правила', icon: BookOpen },
   { href: '/settings', label: 'Настройки', short: 'Настройки', icon: Settings },

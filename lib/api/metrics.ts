@@ -1,5 +1,7 @@
 import {
   METRIC_SOURCES,
+  PERIODS,
+  type Period,
   addDays,
   isoDay,
   ownerFromDocs,
@@ -21,8 +23,6 @@ export interface MetricsDeps {
 const empty = (status: number) => new Response(null, { status });
 const json = (data: unknown) => Response.json(data, { headers: { 'cache-control': 'no-store' } });
 
-const PERIODS = [7, 28, 90] as const;
-type Period = (typeof PERIODS)[number];
 
 /** Spend and revenue of all products, one sum per currency: they are never added across currencies. */
 function perCurrency(rows: { metric: string; unit: string; value: number }[], metrics: string[]): Money[] {
