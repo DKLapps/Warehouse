@@ -1,3 +1,5 @@
+import type { KPI, Money, ProductMetrics } from './metrics';
+import type { AppRatings } from './ratings';
 import type { BacklogSummary, TaskRow } from './backlog';
 import type { ItemKind } from './attention';
 import type { BoardView, ProjectView } from './board';
@@ -170,4 +172,46 @@ export function projectCards(board: BoardResponse): ProjectCard[] {
       releases: board.releases?.[p.id] ?? [],
     };
   });
+}
+
+/** What a project's card says about its apps' business: the week's numbers, ratings, new reviews. */
+export interface ProjectProduct {
+  /** App Store installs of the last 7 days, compared with the 7 before; null without sales. */
+  installs: KPI<number> | null;
+  revenue: Money | null;
+  adSpend: Money | null;
+  /** Over every app and country of the project, weighed by count; null when nobody rated. */
+  rating: { average: number; count: number } | null;
+  newReviews: number;
+}
+
+/**
+ * Per project id: the 7-day summary from /api/metrics (null when it did not load), the ratings and
+ * the reviews from /api/feedback.
+ */
+export function projectProducts(
+  metrics: ProductMetrics[] | null,
+  ratings: AppRatings[],
+  reviews: { projectId: string | null; status: string }[],
+): Record<string, ProjectProduct> {
+  const out: Record<string, ProjectProduct> = {};
+  const of = (id: string) => (out[id] ??= { installs: null, revenue: null, adSpend: null, rating: null, newReviews: 0 });
+  for (const p of metrics ?? []) {
+    if (!p.projectId) continue;
+    const o = of(p.projectId);
+    o.installs = p.sources.includes('appstore_sales') ? p.installs : null;
+    o.revenue = p.revenue.value;
+    o.adSpend = p.adSpend.value;
+  }
+  const rated = new Map<string, { sum: number; count: number }>();
+  for (const r of ratings) {
+    if (!r.projectId || r.average === null || r.count === 0) continue;
+    const s = rated.get(r.projectId) ?? { sum: 0, count: 0 };
+    s.sum += r.average * r.count;
+    s.count += r.count;
+    rated.set(r.projectId, s);
+  }
+  for (const [id, s] of rated) of(id).rating = { average: Math.round((s.sum / s.count) * 100) / 100, count: s.count };
+  for (const r of reviews) if (r.projectId && r.status === 'new') of(r.projectId).newReviews += 1;
+  return out;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, CalendarRange, FolderKanban, MessageSquareText, LayoutDashboard, ListTodo, LineChart, Settings } from 'lucide-react';
+import { BookOpen, CalendarRange, FolderKanban, MessageSquareText, LayoutDashboard, LineChart, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Suspense } from 'react';
@@ -17,10 +17,9 @@ import { secondsAgo } from './format';
 const NAV = [
   { href: '/', label: 'Обзор', short: 'Обзор', icon: LayoutDashboard },
   { href: '/projects', label: 'Проекты', short: 'Проекты', icon: FolderKanban },
-  { href: '/backlog', label: 'Задачи и планы', short: 'Задачи', icon: ListTodo },
-  { href: '/week', label: 'Неделя', short: 'Неделя', icon: CalendarRange, tab: false },
   { href: '/business', label: 'Бизнес', short: 'Бизнес', icon: LineChart },
-  { href: '/feedback', label: 'Отзывы', short: 'Отзывы', icon: MessageSquareText, tab: false },
+  { href: '/feedback', label: 'Отзывы', short: 'Отзывы', icon: MessageSquareText },
+  { href: '/week', label: 'Неделя', short: 'Неделя', icon: CalendarRange, tab: false },
   { href: '/guides', label: 'Гайдлайны', short: 'Правила', icon: BookOpen },
   { href: '/settings', label: 'Настройки', short: 'Настройки', icon: Settings },
 ] as const;
@@ -53,7 +52,7 @@ function Sidebar() {
   const path = usePathname();
   const { board } = useBoardData();
   const k = board ? kpis(board) : null;
-  const counts: Record<string, number> = { '/': k ? k.requests + k.ownerTasks : 0, '/backlog': k?.ownerTasks ?? 0 };
+  const counts: Record<string, number> = { '/': k ? k.requests + k.ownerTasks : 0, '/projects': k?.ownerTasks ?? 0 };
   // A project's own page is /projects/<id>: the sidebar marks the project, not the section.
   const selected = path.startsWith('/projects/') ? decodeURIComponent(path.slice('/projects/'.length)) : null;
   const projects = (board?.projects ?? []).filter((p) => p.id);
@@ -65,7 +64,7 @@ function Sidebar() {
       </Link>
       <nav aria-label="Разделы" className="flex flex-col gap-0.5">
         {NAV.map(({ href, label, icon: Icon }) => {
-          const active = href === '/' ? path === '/' : path.startsWith(href) && !(href === '/projects' && selected);
+          const active = href === '/' ? path === '/' : (path.startsWith(href) || (href === '/projects' && path.startsWith('/backlog'))) && !(href === '/projects' && selected);
           return (
             <Link
               key={href}
@@ -121,9 +120,9 @@ function TabBar() {
       aria-label="Разделы"
       className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
     >
-      {/* Six fit a phone: the week and the reviews are reached from the overview there. */}
+      {/* Six fit a phone: the week is reached from the overview there. */}
       {NAV.filter((n) => !('tab' in n) || n.tab !== false).map(({ href, short, icon: Icon }) => {
-        const active = href === '/' ? path === '/' : path.startsWith(href);
+        const active = href === '/' ? path === '/' : path.startsWith(href) || (href === '/projects' && path.startsWith('/backlog'));
         const n = href === '/' && k ? k.requests + k.ownerTasks : 0;
         return (
           <Link
