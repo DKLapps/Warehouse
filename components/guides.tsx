@@ -85,8 +85,9 @@ const today = () => new Date().toLocaleDateString('sv-SE');
 /** «в docs/ есть…» after «Правило:» reads as a sentence on its own: capital first letter. */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** A guide's first paragraph as a card's plain summary: no label, no code marks. */
-const summary = (intro: string) => sentence(intro.replace(/^Как это устроено:\s*/, '').replace(/`/g, ''));
+/** A guide's first paragraph as a card's plain summary: no label, no code marks, links as their text. */
+const summary = (intro: string) =>
+  sentence(intro.replace(/^Как это устроено:\s*/, '').replace(/`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'));
 
 function AutoCount({ n }: { n: number }) {
   return <span className={n > 0 ? 'text-success' : undefined}>{n} автоматически</span>;
