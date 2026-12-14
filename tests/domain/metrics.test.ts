@@ -64,6 +64,11 @@ describe('appOwner', () => {
     expect(chosen('rc:r1')).toEqual({ projectId: 'p-x', name: 'X' });
   });
 
+  it('a RevenueCat project named after the App Store title («Tenra: Budget, …») belongs to Tenra', () => {
+    const titled = appOwner([{ id: 'p-tenra', name: 'Tenra', storeUrl: null }], { r1: { name: 'Tenra: Budget, Expense Tracker', projectId: null } });
+    expect(titled('rc:r1')).toEqual({ projectId: 'p-tenra', name: 'Tenra' });
+  });
+
   it('an app no passport links to is «Без проекта»', () => {
     expect(owner('999')).toEqual({ projectId: null, name: 'Без проекта' });
     expect(owner('rc:unknown')).toEqual({ projectId: null, name: 'Без проекта' });

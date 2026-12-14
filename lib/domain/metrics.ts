@@ -129,7 +129,11 @@ export function appOwner(projects: { id: string; name: string; storeUrl: string 
     let p: { id: string; name: string } | undefined;
     if (app.startsWith('rc:')) {
       const rc = rcProjects[app.slice(3)];
-      p = rc ? ((rc.projectId ? byId.get(rc.projectId) : undefined) ?? byName.get(rc.name.toLowerCase())) : undefined;
+      // RevenueCat projects are often named after the App Store title: «Tenra: Budget, …» is Tenra.
+      const short = rc?.name.split(/[:–—]| - /)[0]?.trim().toLowerCase();
+      p = rc
+        ? ((rc.projectId ? byId.get(rc.projectId) : undefined) ?? byName.get(rc.name.toLowerCase()) ?? (short ? byName.get(short) : undefined))
+        : undefined;
     } else {
       p = byApp.get(app);
     }
