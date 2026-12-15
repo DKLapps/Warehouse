@@ -603,7 +603,6 @@ export class PgStore implements Store {
     const [left] = await this.sql.query('select count(*)::int as n from repos where project_id = $1', [repo.projectId]);
     if (num(left?.n) > 0) return;
     // The old project is empty: what belonged to it follows the repository.
-    await this.sql.query('update sessions set project_id = $2 where project_id = $1', [repo.projectId, projectId]);
     await this.sql.query('update items set project_id = $2 where project_id = $1', [repo.projectId, projectId]);
     await this.sql.query('delete from projects where id = $1', [repo.projectId]);
   }
