@@ -6,6 +6,7 @@ size: m
 created: 2026-12-15
 updated: 2026-12-15
 branch: claude/project-thread-7lcbmu
+pr: 55
 ---
 # Удержание D1, D7, D30 по PostHog
 
