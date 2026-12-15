@@ -190,3 +190,32 @@ describe('webhook buffer', () => {
     expect(calls.filter((c) => c.path.startsWith('/app/hook/deliveries')).every((c) => c.auth !== 'Bearer ghs_inst')).toBe(true);
   });
 });
+
+describe('createFile', () => {
+  const put = `PUT /repos/${REPO}/contents/docs/backlog/2026-12-15-idea.md`;
+
+  it('asks once more with a fresh token when a reused one is refused (a permission granted within its hour)', async () => {
+    const a = app();
+    await a.resync(store, NOW);
+    let n = 0;
+    routes['POST /app/installations/77/access_tokens'] = () => ({
+      token: `ghs_${++n}`,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    routes[put] = (c) => (c.auth === 'Bearer ghs_inst' ? json({ message: 'no' }, 403) : { content: { html_url: 'https://x/f' } });
+    expect(await a.createFile(REPO, 'main', 'docs/backlog/2026-12-15-idea.md', 'x', 'm')).toBe('https://x/f');
+    expect(calls.filter((c) => c.path.endsWith('/contents/docs/backlog/2026-12-15-idea.md'))).toHaveLength(2);
+  });
+
+  it('gives up as denied when the fresh token is refused too', async () => {
+    routes[put] = () => json({ message: 'no' }, 403);
+    await expect(app().createFile(REPO, 'main', 'docs/backlog/2026-12-15-idea.md', 'x', 'm')).rejects.toMatchObject({ reason: 'denied' });
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2);
+  });
+
+  it('a taken name is reported as exists, without a retry', async () => {
+    routes[put] = () => json({ message: 'sha' }, 422);
+    await expect(app().createFile(REPO, 'main', 'docs/backlog/2026-12-15-idea.md', 'x', 'm')).rejects.toMatchObject({ reason: 'exists' });
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+});

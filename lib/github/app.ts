@@ -91,7 +91,7 @@ export function createGithubApp(config: {
   fetchImpl?: typeof fetch;
 }): GithubApp {
   const fetchImpl = config.fetchImpl ?? fetch;
-  let installations: { token: string; expiresAt: number; repos: RepoInfo[] }[] | null = null;
+  let installations: { token: string; expiresAt: number; repos: RepoInfo[]; contents?: string }[] | null = null;
 
   function jwt(): string {
     const iat = Math.floor(Date.now() / 1000) - 60;
@@ -161,9 +161,18 @@ export function createGithubApp(config: {
     const list = await call<{ id: number }[]>('GET', '/app/installations?per_page=100', appToken);
     const out: NonNullable<typeof installations> = [];
     for (const inst of list) {
-      const t = await call<{ token: string; expires_at: string }>('POST', `/app/installations/${inst.id}/access_tokens`, appToken);
+      const t = await call<{ token: string; expires_at: string; permissions?: Record<string, string> }>(
+        'POST',
+        `/app/installations/${inst.id}/access_tokens`,
+        appToken,
+      );
       const r = await call<{ repositories: RepoInfo[] }>('GET', '/installation/repositories?per_page=100', t.token);
-      out.push({ token: t.token, expiresAt: new Date(t.expires_at).getTime(), repos: r.repositories });
+      out.push({
+        token: t.token,
+        expiresAt: new Date(t.expires_at).getTime(),
+        repos: r.repositories,
+        contents: t.permissions?.contents,
+      });
     }
     installations = out;
     return out;
@@ -303,8 +312,12 @@ export function createGithubApp(config: {
 
   /** The token of the installation that holds the repository, or null when the app is not in it. */
   async function tokenFor(repo: string): Promise<string | null> {
+    return (await installationFor(repo))?.token ?? null;
+  }
+
+  async function installationFor(repo: string) {
     const lower = repo.toLowerCase();
-    return (await load()).find((i) => i.repos.some((r) => r.full_name.toLowerCase() === lower))?.token ?? null;
+    return (await load()).find((i) => i.repos.some((r) => r.full_name.toLowerCase() === lower)) ?? null;
   }
 
   const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/');
@@ -318,23 +331,34 @@ export function createGithubApp(config: {
     },
 
     async createFile(repo, branch, path, content, message) {
-      const token = await tokenFor(repo);
-      if (!token) throw new WriteError('denied');
-      try {
-        const res = await request('PUT', `/repos/${repo}/contents/${enc(path)}`, token, {
-          message,
-          branch,
-          content: Buffer.from(content, 'utf8').toString('base64'),
-        });
-        const out = (await res.json()) as { content?: { html_url?: string } };
-        return out.content?.html_url ?? `https://github.com/${repo}/blob/${branch}/${path}`;
-      } catch (err) {
-        if (err instanceof GithubError) {
-          // GitHub answers 422 when the file exists (no sha given), 403 or 404 without the right to write.
-          if (err.status === 422) throw new WriteError('exists');
-          if (err.status === 403 || err.status === 404) throw new WriteError('denied');
+      // A token minted before the owner granted a permission keeps the old rights for its hour:
+      // a refusal from a reused token is asked once more with a fresh one.
+      for (let attempt = 0; ; attempt++) {
+        const inst = await installationFor(repo);
+        if (!inst) throw new WriteError('denied');
+        try {
+          const res = await request('PUT', `/repos/${repo}/contents/${enc(path)}`, inst.token, {
+            message,
+            branch,
+            content: Buffer.from(content, 'utf8').toString('base64'),
+          });
+          const out = (await res.json()) as { content?: { html_url?: string } };
+          return out.content?.html_url ?? `https://github.com/${repo}/blob/${branch}/${path}`;
+        } catch (err) {
+          if (err instanceof GithubError) {
+            // GitHub answers 422 when the file exists (no sha given), 403 or 404 without the right to write.
+            if (err.status === 422) throw new WriteError('exists');
+            if (err.status === 403 || err.status === 404) {
+              console.warn(`capture: GitHub ${err.status}, installation contents=${inst.contents ?? 'none'}`);
+              if (attempt === 0) {
+                installations = null;
+                continue;
+              }
+              throw new WriteError('denied');
+            }
+          }
+          throw new WriteError('failed');
         }
-        throw new WriteError('failed');
       }
     },
 
