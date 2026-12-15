@@ -9,6 +9,7 @@ import { loadReleases } from '@/lib/api/releases';
 import { formatWeek, isWeeklyDue } from '@/lib/domain/week';
 import { loadWeek, loadWeekProducts } from '@/lib/api/week';
 import { formatBusinessWeek } from '@/lib/domain/business-week';
+import { currentAdvice } from '@/lib/domain/advice';
 import { addDays, digestLines, isoDay, ownerFromDocs, summarize, trialCostAlerts } from '@/lib/domain/metrics';
 import { reconcileItems } from '@/lib/domain/items';
 import { planNotifications, type DigestSection } from '@/lib/domain/notify';
@@ -160,7 +161,7 @@ export async function recompute(
     if (week) {
       try {
         const products = await loadWeekProducts(store, now);
-        const text = products ? formatBusinessWeek(products, { from: week.from, to: week.to }, baseUrl) : null;
+        const text = products ? formatBusinessWeek(products, { from: week.from, to: week.to }, baseUrl, currentAdvice(now, settings.promoAdvice)) : null;
         if (text) {
           await notifier.send(chatId, text);
           result.sent++;

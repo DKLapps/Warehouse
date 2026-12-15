@@ -1,8 +1,8 @@
 import { handleTick } from '@/lib/api/tick';
-import { tickDeps } from '@/lib/runtime';
+import { adviceFromEnv, tickDeps } from '@/lib/runtime';
 
-// A resync reads every repository; give it room.
-export const maxDuration = 60;
+// A resync reads every repository, and Friday's Claude tips take a minute or two; give them room.
+export const maxDuration = 300;
 
 /** The GitHub Actions schedule (.github/workflows/tick.yml) calls this with CRON_TOKEN. */
 export async function POST(req: Request): Promise<Response> {
@@ -14,5 +14,5 @@ export async function POST(req: Request): Promise<Response> {
  * clock, but it guarantees the morning digest on a day when nothing else happens.
  */
 export async function GET(req: Request): Promise<Response> {
-  return handleTick(req, { ...tickDeps(), token: process.env.CRON_SECRET ?? '', clock: 'vercel_cron' });
+  return handleTick(req, { ...tickDeps(), advise: adviceFromEnv(), token: process.env.CRON_SECRET ?? '', clock: 'vercel_cron' });
 }

@@ -80,6 +80,8 @@ export async function handleMetrics(req: Request, deps: MetricsDeps): Promise<Re
     days,
     trialCostLimit: settings.metricsTrialCostLimit,
     products,
+    // Claude's latest tips (Fridays); a try in progress has none yet.
+    advice: settings.promoAdvice && settings.promoAdvice.products.length > 0 ? settings.promoAdvice : null,
     total: {
       installs,
       // Each product's own revenue, net where it has net: a product with only gross is not lost.

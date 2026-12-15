@@ -20,6 +20,7 @@ export type SourceName =
   | 'appstore_reviews'
   | 'appstore_releases'
   | 'appstore_ratings'
+  | 'claude_advice'
   | MetricSource;
 
 export interface SourceHealth {
