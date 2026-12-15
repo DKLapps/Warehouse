@@ -1,13 +1,11 @@
 ---
-status: blocked
+status: done
 type: feature
 priority: 2
 size: l
 created: 2026-12-11
-updated: 2026-12-14
-needs-owner: "дать приложению GitHub право Contents: Read and write"
+updated: 2026-12-15
 plan: plans/2026-12-14-task-capture.md
-branch: claude/project-thread-hf5hmz
 pr: 49
 ---
 # Записать задачу или идею с сайта и из Telegram
