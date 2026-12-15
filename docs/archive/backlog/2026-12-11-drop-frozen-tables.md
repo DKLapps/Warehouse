@@ -1,12 +1,12 @@
 ---
-status: blocked
+status: done
 type: chore
 priority: 3
 size: s
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-15
 plan: plans/2026-12-11-product-focus.md
-needs-owner: "согласие удалить в боевой базе таблицы sessions, runs, jobs, manager_launches"
+pr: 56
 ---
 # Удалить замороженные таблицы диспетчерской
 
@@ -15,3 +15,5 @@ needs-owner: "согласие удалить в боевой базе табл�
 Готово, когда:
 - новая миграция удаляет `sessions`, `runs`, `jobs`, `manager_launches` и их индексы;
 - тесты миграций зелёные, тик на боевой базе применил миграцию.
+
+Заметки: владелец согласился 2026-12-15; колонки `settings.manager_*` оставлены.

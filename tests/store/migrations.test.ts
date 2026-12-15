@@ -23,6 +23,16 @@ it('brings an empty database to the current schema, with the seeded projects', a
   expect(snap.projects.map((p) => p.name).sort()).toEqual(['Baja.kz', 'Tenra']);
 });
 
+it('drops the frozen dispatch tables', async () => {
+  const sql = fresh();
+  await migrate(sql);
+  const rows = await sql.query<{ table_name: string }>(
+    `select table_name from information_schema.tables
+     where table_name in ('sessions', 'runs', 'jobs', 'manager_launches')`,
+  );
+  expect(rows).toEqual([]);
+});
+
 it('running it again applies nothing and changes nothing', async () => {
   const sql = fresh();
   await migrate(sql);

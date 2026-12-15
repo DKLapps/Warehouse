@@ -337,6 +337,15 @@ alter table settings add column manager_daily_limit integer not null default 2;
 alter table settings add column manager_concurrent_limit integer not null default 2
 `;
 
+// The dispatch tables, frozen since 2026-12-11 (Claude Duet tracks sessions); the owner agreed to drop
+// them on 2026-12-15. The settings.manager_* columns stay: dropping them buys nothing.
+const DROP_DISPATCH = `
+drop table if exists manager_launches;
+drop table if exists jobs;
+drop table if exists runs;
+drop table if exists sessions
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: '0001_schema', sql: SCHEMA },
   { name: '0002_seed_projects', sql: SEED_PROJECTS },
@@ -349,6 +358,7 @@ export const MIGRATIONS: Migration[] = [
   { name: '0009_week', sql: WEEK },
   { name: '0010_reviews', sql: REVIEWS },
   { name: '0011_releases', sql: RELEASES },
+  { name: '0012_drop_dispatch', sql: DROP_DISPATCH },
 ];
 
 const TAG = '$wh_migration$';
