@@ -322,6 +322,27 @@ describe('recompute', () => {
     expect((await store.loadItems()).some((i) => i.kind === 'metrics_trial_cost' && i.status === 'open')).toBe(false);
   });
 
+  it('a spike of errors is a request that goes to Telegram at once, and closes on a calm day', async () => {
+    await store.patchSettings({ revenuecatProjects: { 'ph:7': { name: 'Tenra', projectId: null } } });
+    const day = (d: string, value: number) => ({ app: 'ph:7', source: 'posthog' as const, metric: 'app_errors' as const, day: d, value, unit: 'count' });
+    await store.upsertMetricDays([day('2026-11-20', 2), day('2026-11-24', 50)]);
+    await go();
+    const alarm = (await store.loadItems()).find((i) => i.kind === 'metrics_errors');
+    expect(alarm).toMatchObject({ level: 'request', status: 'open', notifiedAt: NOW });
+    expect(notifier.sent.at(-1)?.html).toContain('Всплеск ошибок вчера: 50');
+    await go(new Date(NOW.getTime() + 86_400_000));
+    expect((await store.loadItems()).some((i) => i.kind === 'metrics_errors' && i.status === 'open')).toBe(false);
+  });
+
+  it('on Friday evening the business of the week follows the weekly report', async () => {
+    const friday = new Date('2026-11-27T13:30:00Z');
+    await store.patchSettings({ lastDigestAt: friday, revenuecatProjects: { p1: { name: 'Tenra', projectId: null } } });
+    await store.upsertMetricDays([{ app: 'rc:p1', source: 'revenuecat', metric: 'revenue_net', day: '2026-11-25', value: 12, unit: 'USD' }]);
+    expect(await go(friday)).toMatchObject({ sent: 2, failed: 0 });
+    expect(notifier.sent[1]?.html).toContain('Бизнес за неделю');
+    expect(notifier.sent[1]?.html).toContain('выручка $12');
+  });
+
   it('on Friday evening sends the week once, and tries again next run if Telegram refuses it', async () => {
     const friday = new Date('2026-11-27T13:30:00Z'); // 18:30 in Almaty
     await store.patchSettings({ lastDigestAt: friday });

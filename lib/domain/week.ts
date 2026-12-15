@@ -1,8 +1,8 @@
 /**
  * The weekly report: a look back over seven days across every project. What got done (merged PRs,
  * closed tasks), what stalled, what has waited for the owner longest, how the projects keep to
- * the standard, and the products' week in numbers. Telegram gets it on Friday evening; the «Неделя»
- * page shows the same at any time. Pure: `lib/api/week.ts` gathers the facts.
+ * the standard, and the products' week in numbers. Telegram gets it on Friday evening (the numbers
+ * in a message of their own, «Бизнес за неделю»); the «Неделя» page shows all of it at any time. Pure: `lib/api/week.ts` gathers the facts.
  */
 import { plural } from '@/components/format';
 import type { TaskRow } from './backlog';
@@ -236,7 +236,7 @@ export function formatWeek(r: WeekReport, baseUrl: string): string {
     lines.push(r.standard.lastAudit ? `последний аудит: ${r.standard.lastAudit}` : 'аудита ещё не было');
     list('Стандарт', lines);
   }
-  list('Цифры за неделю', r.metrics.map(cut));
+  // The numbers go in a message of their own, «Бизнес за неделю» (`business-week.ts`).
   const footer = `\n<a href="${baseUrl}/week">Открыть неделю</a>`;
   // Whole lines go from the end until it fits: a cut through a tag would make Telegram refuse it.
   while (parts.length > 1 && parts.join('\n').length + footer.length + 2 > MAX_CHARS) parts.pop();

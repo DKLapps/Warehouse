@@ -41,6 +41,9 @@ export interface InboxRow {
 
 export const KIND_LABEL: Record<ItemKind, string> = {
   metrics_trial_cost: 'реклама',
+  metrics_errors: 'ошибки',
+  metrics_drop: 'падение',
+  metrics_ads_loss: 'реклама в минус',
   task_stalled: 'задача стоит',
   audit_due: 'аудит',
   standard_issues: 'стандарт',

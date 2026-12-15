@@ -1,5 +1,5 @@
 import { buildBacklogView } from '@/lib/domain/backlog';
-import { addDays, isoDay, ownerFromDocs, summarize } from '@/lib/domain/metrics';
+import { addDays, isoDay, ownerFromDocs, summarize, type MetricSource, type ProductMetrics } from '@/lib/domain/metrics';
 import { standardSummary } from '@/lib/domain/standard';
 import { weekReleaseLines } from '@/lib/domain/releases';
 import { weeklyReport, type WeekReport } from '@/lib/domain/week';
@@ -43,6 +43,26 @@ export async function loadWeek(store: Store, now: Date): Promise<WeekReport> {
     },
     now,
   );
+}
+
+/**
+ * The products over the last seven days against the seven before, as the «Бизнес» page counts
+ * them (App Store sales go as far as their reports have been read). Null without metrics.
+ */
+export async function loadWeekProducts(store: Store, now: Date): Promise<ProductMetrics[] | null> {
+  const [snap, settings, docs, rows, apps, salesReads] = await Promise.all([
+    store.loadSnapshot(),
+    store.getSettings(),
+    store.listDocs({ bodies: false }).catch(() => null),
+    store.loadMetricDays(addDays(isoDay(now), -17)).catch(() => null),
+    store.listApps().catch(() => []),
+    store.loadMetricReads('appstore_sales').catch(() => []),
+  ]);
+  if (!rows || !docs || rows.length === 0) return null;
+  const end = addDays(isoDay(now), -1);
+  const salesUntil = salesReads.filter((r) => r.complete && r.day <= end).map((r) => r.day).sort().at(-1);
+  const readUntil: Partial<Record<MetricSource, string>> = salesUntil ? { appstore_sales: salesUntil } : {};
+  return summarize(rows, ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects, apps), 7, now, readUntil);
 }
 
 /** The «Неделя» page. Money is in it, so it is behind the owner's sign-in like the metrics. */

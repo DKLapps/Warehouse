@@ -6,6 +6,9 @@ import { formatMoney, type Money } from './metrics';
 
 export type ItemKind =
   | 'metrics_trial_cost'
+  | 'metrics_errors'
+  | 'metrics_drop'
+  | 'metrics_ads_loss'
   | 'task_stalled'
   | 'audit_due'
   | 'standard_issues'

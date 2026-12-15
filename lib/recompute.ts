@@ -1,4 +1,5 @@
-import { metricsAlerts } from '@/lib/domain/attention';
+import { metricsAlerts, type DesiredItem } from '@/lib/domain/attention';
+import { errorAlerts, weekAlerts } from '@/lib/domain/alerts';
 import { buildBacklogView } from '@/lib/domain/backlog';
 import { standardSummary } from '@/lib/domain/standard';
 import { watchAlerts } from '@/lib/domain/watch';
@@ -6,7 +7,8 @@ import { reviewAlerts } from '@/lib/domain/feedback';
 import { releaseAlerts } from '@/lib/domain/releases';
 import { loadReleases } from '@/lib/api/releases';
 import { formatWeek, isWeeklyDue } from '@/lib/domain/week';
-import { loadWeek } from '@/lib/api/week';
+import { loadWeek, loadWeekProducts } from '@/lib/api/week';
+import { formatBusinessWeek } from '@/lib/domain/business-week';
 import { addDays, digestLines, isoDay, ownerFromDocs, summarize, trialCostAlerts } from '@/lib/domain/metrics';
 import { reconcileItems } from '@/lib/domain/items';
 import { planNotifications, type DigestSection } from '@/lib/domain/notify';
@@ -49,13 +51,18 @@ export async function recompute(
   );
   // Metrics: the trial signal and the digest's numbers. Unreadable metrics never stop the rest.
   let numbers: string[] = [];
-  let alerts: ReturnType<typeof metricsAlerts> = [];
+  let alerts: DesiredItem[] = [];
   try {
     if (!docs) throw new Error('docs');
-    const rows = await store.loadMetricDays(addDays(isoDay(now), -15));
+    const rows = await store.loadMetricDays(addDays(isoDay(now), -17));
     const apps = await store.listApps().catch(() => []);
     const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects, apps);
-    alerts = metricsAlerts(trialCostAlerts(summarize(rows, owner, 7, now), settings.metricsTrialCostLimit), settings.metricsTrialCostLimit, now);
+    const week = summarize(rows, owner, 7, now);
+    alerts = [
+      ...metricsAlerts(trialCostAlerts(week, settings.metricsTrialCostLimit), settings.metricsTrialCostLimit, now),
+      ...weekAlerts(week, now),
+      ...errorAlerts(rows, owner, now),
+    ];
     if (settings.metricsInDigest) numbers = digestLines(rows, owner, now);
   } catch {
     /* the board and Telegram go on without them */
@@ -139,12 +146,28 @@ export async function recompute(
 
   // Friday evening: the week in one message. Taken first, given back if Telegram refuses it.
   if (isWeeklyDue(now, settings) && (await store.claimWeekly(settings.lastWeeklyAt, now).catch(() => false))) {
+    let week: Awaited<ReturnType<typeof loadWeek>> | null = null;
     try {
-      await notifier.send(chatId, formatWeek(await loadWeek(store, now), baseUrl));
+      week = await loadWeek(store, now);
+      await notifier.send(chatId, formatWeek(week, baseUrl));
       result.sent++;
     } catch {
+      week = null;
       await store.patchSettings({ lastWeeklyAt: settings.lastWeeklyAt }).catch(() => {});
       result.failed++;
+    }
+    // Then the business of the week, as a message of its own; it is not sent again if it fails.
+    if (week) {
+      try {
+        const products = await loadWeekProducts(store, now);
+        const text = products ? formatBusinessWeek(products, { from: week.from, to: week.to }, baseUrl) : null;
+        if (text) {
+          await notifier.send(chatId, text);
+          result.sent++;
+        }
+      } catch {
+        result.failed++;
+      }
     }
   }
   return result;
