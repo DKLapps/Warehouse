@@ -377,6 +377,21 @@ function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) 
                     <dt className="text-muted-foreground">Активных в день, в среднем</dt>
                     <dd className="font-medium tabular-nums">{show(p.appActive.value)}</dd>
                   </div>
+                  {(
+                    [
+                      ['Вернулись на 1-й день', p.retention.d1],
+                      ['Вернулись на 7-й день', p.retention.d7],
+                      ['Вернулись на 30-й день', p.retention.d30],
+                    ] as const
+                  ).map(([label, k]) => (
+                    <div key={label} className="flex items-baseline justify-between gap-3" data-testid="metrics-retention">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="flex items-baseline gap-2 font-medium tabular-nums">
+                        <Change kpi={k} />
+                        {k.value === null ? '—' : percent(k.value)}
+                      </dd>
+                    </div>
+                  ))}
                   <div className="flex items-baseline justify-between gap-3">
                     <dt className="text-muted-foreground">Ошибки в приложении</dt>
                     <dd className={cn('font-medium tabular-nums', (p.appErrors.value ?? 0) > 0 && 'text-destructive')}>{show(p.appErrors.value)}</dd>

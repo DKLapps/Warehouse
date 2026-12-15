@@ -25,7 +25,12 @@ export type MetricName =
   | 'app_new_users'
   | 'app_onboarded'
   | 'app_paywall'
-  | 'app_errors';
+  | 'app_errors'
+  // PostHog, per day of install: the installs of the day, and how many opened the app on day 1, 7, 30.
+  | 'app_cohort'
+  | 'app_d1'
+  | 'app_d7'
+  | 'app_d30';
 
 export const METRIC_SOURCES: MetricSource[] = ['revenuecat', 'appstore_sales', 'apple_ads', 'posthog'];
 
@@ -96,6 +101,12 @@ export interface ProductMetrics {
   /** Shares of PostHog's new users who finished onboarding and who saw the paywall. */
   onboardRate: number | null;
   paywallRate: number | null;
+  /**
+   * PostHog: the share of a period's installs that opened the app again on day 1, 7 and 30. Each
+   * counts the cohorts old enough: day 30 over the installs of the period that ended 30 days
+   * before the data's last day. Null without installs in such a period.
+   */
+  retention: { d1: KPI<number>; d7: KPI<number>; d30: KPI<number> };
   daily: { day: string; installs: number; adInstalls: number; trials: number; paid: number; adSpend: number; revenue: number; appActive: number }[];
   dataUntil: Partial<Record<MetricSource, string>>;
 }
@@ -318,6 +329,23 @@ export function summarize(
       });
     }
 
+    // Retention by cohorts: a cohort counts once its day N has passed.
+    const phLast = lastOf('posthog') ?? end;
+    const cohortRate = (n: number, shift: number): number | null => {
+      const to = addDays(phLast, -n - shift);
+      const from = addDays(to, -(days - 1));
+      let cohort = 0;
+      let back = 0;
+      for (const r of g.rows) {
+        if (r.day < from || r.day > to) continue;
+        if (r.metric === 'app_cohort') cohort += r.value;
+        else if (r.metric === `app_d${n}`) back += r.value;
+      }
+      return cohort > 0 ? back / cohort : null;
+    };
+    const retained = (n: number) => kpi(has('posthog') ? cohortRate(n, 0) : null, has('posthog') ? cohortRate(n, days) : null);
+    const retention = { d1: retained(1), d7: retained(7), d30: retained(30) };
+
     const dataUntil: Partial<Record<MetricSource, string>> = {};
     for (const s of sources) {
       const last = lastOf(s);
@@ -354,6 +382,7 @@ export function summarize(
       appErrors: metricOf('posthog', 'app_errors'),
       onboardRate: has('posthog') ? share(appOnboarded.value, appNewUsers.value) : null,
       paywallRate: has('posthog') ? share(appPaywall.value, appNewUsers.value) : null,
+      retention,
       daily,
       dataUntil,
     });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBusinessWeek, weekNews } from '@/lib/domain/business-week';
+import { formatBusinessWeek, productWeekLine, weekNews } from '@/lib/domain/business-week';
 import { appOwner, summarize, type MetricDay, type MetricName, type MetricSource } from '@/lib/domain/metrics';
 import { NOW } from '../helpers/factories';
 
@@ -53,6 +53,13 @@ describe('formatBusinessWeek', () => {
     const tips = Array.from({ length: 40 }, (_, i) => `${'x'.repeat(150)} ${i}`);
     const text = formatBusinessWeek(products, span, 'https://w.example', [{ product: 'Tenra', tips }])!;
     expect(text.length).toBeLessThanOrEqual(3800);
+  });
+});
+
+describe('productWeekLine', () => {
+  it('adds retention when PostHog has cohorts old enough', () => {
+    const p = { ...products[0]!, retention: { d1: { value: 0.4, previous: null, change: null }, d7: { value: 0.15, previous: null, change: null }, d30: { value: null, previous: null, change: null } } };
+    expect(productWeekLine(p)).toContain('удержание D1 40 % / D7 15 %');
   });
 });
 

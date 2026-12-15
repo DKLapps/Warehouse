@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dailyQuery, fetchPostHog, parseDaily, posthogConfig } from '@/lib/metrics/posthog';
+import { dailyQuery, fetchPostHog, parseDaily, parseRetention, posthogConfig, retentionQuery } from '@/lib/metrics/posthog';
 
 describe('PostHog', () => {
   it('is configured by its key; the host defaults to the US cloud', () => {
@@ -27,6 +27,20 @@ describe('PostHog', () => {
     ]);
   });
 
+  it('retention: cohorts by the day of install, read 37 days back so day 30 comes in', () => {
+    const q = retentionQuery('2026-11-06', '2026-12-13');
+    expect(q).toContain("minIf(toDate(timestamp), event = 'Application Installed')");
+    expect(q).toContain('addDays(d0, 30)');
+    expect(q).toContain("toDateTime('2026-12-14 00:00:00')");
+    const days = parseRetention({ results: [['2026-12-13', 13, 3, 0, 0]] }, '7');
+    expect(days.map((d) => [d.app, d.metric, d.value])).toEqual([
+      ['ph:7', 'app_cohort', 13],
+      ['ph:7', 'app_d1', 3],
+      ['ph:7', 'app_d7', 0],
+      ['ph:7', 'app_d30', 0],
+    ]);
+  });
+
   it('reads every project the key sees, one query each, and names a failure by status only', async () => {
     const asked: string[] = [];
     const fetchFn = (async (url: string, init?: RequestInit) => {
@@ -36,7 +50,11 @@ describe('PostHog', () => {
     }) as typeof fetch;
     const got = await fetchPostHog({ key: 'k', host: 'https://us.posthog.com' }, '2026-12-13', '2026-12-13', fetchFn);
     expect(got).toEqual([{ project: { id: '806327', name: 'Tenra' }, days: expect.any(Array) }]);
-    expect(asked).toEqual(['GET https://us.posthog.com/api/projects/', 'POST https://us.posthog.com/api/projects/806327/query/']);
+    expect(asked).toEqual([
+      'GET https://us.posthog.com/api/projects/',
+      'POST https://us.posthog.com/api/projects/806327/query/',
+      'POST https://us.posthog.com/api/projects/806327/query/',
+    ]);
 
     const failing = (async () => new Response('{"detail":"secret"}', { status: 403 })) as unknown as typeof fetch;
     await expect(fetchPostHog({ key: 'k', host: 'h' }, '2026-12-13', '2026-12-13', failing)).rejects.toThrow('PostHog /api/projects/: HTTP 403');
