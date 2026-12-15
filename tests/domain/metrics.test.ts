@@ -35,6 +35,10 @@ const SOURCE: Record<MetricName, MetricSource> = {
   app_onboarded: 'posthog',
   app_paywall: 'posthog',
   app_errors: 'posthog',
+  app_cohort: 'posthog',
+  app_d1: 'posthog',
+  app_d7: 'posthog',
+  app_d30: 'posthog',
 };
 const MONEY = new Set<MetricName>(['ad_spend', 'mrr', 'revenue_net', 'revenue_gross']);
 
@@ -266,6 +270,34 @@ describe('summarize', () => {
     expect(p.paywallRate).toBeCloseTo(0.25);
     expect(p.appErrors.value).toBe(3);
     expect(p.daily[0]).toMatchObject({ appActive: 10 });
+  });
+
+  it('PostHog retention: each day N over the cohorts old enough, against the period before', () => {
+    const ph = appOwner([{ id: 'p-tenra', name: 'Tenra', storeUrl: null }], { 'ph:1': { name: 'Tenra', projectId: null } });
+    const p = summarize(
+      [
+        d('ph:1', 'app_active', '2026-11-24', 5),
+        // Day 1 counts the cohorts of 17–23 November, the period before 10–16.
+        ...each('ph:1', 'app_cohort', 17, 23, 10),
+        ...each('ph:1', 'app_d1', 17, 23, 4),
+        ...each('ph:1', 'app_cohort', 10, 16, 10),
+        ...each('ph:1', 'app_d1', 10, 16, 2),
+        // A cohort too young for day 1 is not counted, whatever it says.
+        d('ph:1', 'app_cohort', '2026-11-24', 100),
+        // Day 30: the cohorts of 19–25 October.
+        d('ph:1', 'app_cohort', '2026-10-20', 20),
+        d('ph:1', 'app_d30', '2026-10-20', 3),
+      ],
+      ph,
+      7,
+      NOW,
+    )[0]!;
+    expect(p.retention.d1.value).toBeCloseTo(0.4);
+    expect(p.retention.d1.previous).toBeCloseTo(0.2);
+    expect(p.retention.d1.change).toBeCloseTo(1);
+    expect(p.retention.d30.value).toBeCloseTo(0.15);
+    expect(p.retention.d7.value).toBeCloseTo(0);
+    expect(summarize([d(TENRA_APP, 'installs', '2026-11-20', 1)], owner, 7, NOW)[0]!.retention.d1.value).toBeNull();
   });
 
   it('prices are not mixed across currencies: spend in KZT over trials stays KZT', () => {

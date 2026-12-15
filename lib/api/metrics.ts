@@ -55,7 +55,8 @@ export async function handleMetrics(req: Request, deps: MetricsDeps): Promise<Re
     store.loadMetricReads('appstore_sales').catch(() => []),
   ]);
   // Right after a deploy the table may not exist yet (the tick creates it): the page still opens.
-  const rows = await store.loadMetricDays(addDays(today, -(2 * days + 1))).catch(() => []);
+  // 30 days more: retention's day 30 counts the installs of the period that ended 30 days before.
+  const rows = await store.loadMetricDays(addDays(today, -(2 * days + 31))).catch(() => []);
   const owner = ownerFromDocs(snap.projects, snap.repos, docs, settings.revenuecatProjects, apps);
   const end = addDays(today, -1);
   // App Store sales have no row on a day without downloads: how far they go is what has been read.

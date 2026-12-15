@@ -81,6 +81,10 @@ export function productWeekLine(p: ProductMetrics): string | null {
   const result = adResult(p);
   if (result) parts.push(`итог ${signed(result)}`);
   if (p.mrr.value && p.mrr.value.amount > 0) parts.push(`MRR ${formatMoney(p.mrr.value)}`);
+  const kept = (['d1', 'd7', 'd30'] as const)
+    .filter((n) => p.retention?.[n].value != null)
+    .map((n) => `${n.toUpperCase()} ${Math.round((p.retention[n].value as number) * 100)} %`);
+  if (kept.length > 0) parts.push(`удержание ${kept.join(' / ')}`);
   if (parts.length === 0) return null;
   return `<b>${esc(p.name)}</b>: ${esc(parts.join(', '))}`;
 }
