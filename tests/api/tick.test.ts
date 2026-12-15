@@ -388,3 +388,42 @@ describe('tick reads app ratings', () => {
     expect(await store.loadRatings()).toEqual([{ app: '77', country: 'us', average: 4.987, count: 31337 }]);
   });
 });
+
+describe('tick asks Claude for tips on Friday', () => {
+  const friday = new Date('2026-11-27T03:01:00Z'); // 08:01 in Almaty
+  beforeEach(async () => {
+    await store.patchSettings({ revenuecatProjects: { p1: { name: 'Tenra', projectId: null } } });
+    await store.upsertMetricDays([{ app: 'rc:p1', source: 'revenuecat', metric: 'revenue_net', day: '2026-11-25', value: 12, unit: 'USD' }]);
+  });
+
+  it('keeps the tips of known products, answers with a status, asks once a week', async () => {
+    const prompts: string[] = [];
+    const advise = async (prompt: string) => {
+      prompts.push(prompt);
+      return { products: [{ product: 'Tenra', tips: ['Запустить рекламу по ключу «бюджет»'] }, { product: 'Чужое', tips: ['x'] }] };
+    };
+    const body = await (await tick({ now: friday, advise })).json();
+    expect(body.advice).toBe('ok');
+    expect(JSON.stringify(body)).not.toContain('бюджет');
+    expect(prompts[0]).toContain('## Tenra');
+    expect(prompts[0]).toContain('Выручка: $12');
+    expect((await store.getSettings()).promoAdvice).toMatchObject({ from: '2026-11-20', to: '2026-11-26', products: [{ product: 'Tenra', tips: ['Запустить рекламу по ключу «бюджет»'] }] });
+    expect((await (await tick({ now: new Date(friday.getTime() + 2 * 3_600_000), advise })).json()).advice).toBe('not due');
+    expect(prompts).toHaveLength(1);
+  });
+
+  it('records a failure and tries again an hour later', async () => {
+    const body = await (await tick({ now: friday, advise: async () => { throw new Error('refusal'); } })).json();
+    expect(body.advice).toBe('refusal');
+    expect((await store.getSources()).find((s) => s.source === 'claude_advice')).toMatchObject({ note: 'refusal' });
+    const later = new Date(friday.getTime() + 61 * 60_000);
+    expect((await (await tick({ now: later, advise: async () => ({ products: [{ product: 'Tenra', tips: ['a'] }] }) })).json()).advice).toBe('ok');
+  });
+
+  it('is not asked on other days', async () => {
+    let asked = false;
+    const body = await (await tick({ advise: async () => ((asked = true), null) })).json();
+    expect(body.advice).toBe('not due');
+    expect(asked).toBe(false);
+  });
+});

@@ -1,3 +1,4 @@
+import type { PromoAdvice } from './advice';
 import type { RevenueCatProjects } from './metrics';
 // Shared domain types. Everything in lib/domain is pure: no network, no database, no clock
 // other than the `now` passed in.
@@ -50,6 +51,8 @@ export interface Settings {
   metricsInDigest: boolean;
   /** RevenueCat projects the keys see, and the Warehouse project chosen for each. */
   revenuecatProjects: RevenueCatProjects;
+  /** Claude's latest promotion tips (Fridays); a try in progress has no products. */
+  promoAdvice: PromoAdvice | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -64,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   metricsTrialCostLimit: 15,
   metricsInDigest: true,
   revenuecatProjects: {},
+  promoAdvice: null,
 };
 
 export interface Snapshot {

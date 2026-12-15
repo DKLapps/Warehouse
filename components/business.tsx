@@ -24,6 +24,7 @@ interface MetricsResponse {
   days: Period;
   trialCostLimit: number;
   products: ProductMetrics[];
+  advice: { from: string; to: string; products: { product: string; tips: string[] }[] } | null;
   total: { installs: KPI<number>; revenue: Money[]; revenueNet: boolean; adSpend: Money[] };
   sources: SourceState[];
 }
@@ -261,7 +262,25 @@ function paySteps(p: ProductMetrics): Step[] {
   return steps;
 }
 
-function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) {
+/** Claude's tips for one product: the week they are about, one line each. */
+function Advice({ tips, from, to }: { tips: string[]; from: string; to: string }) {
+  const day = (d: string) => new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${d}T00:00:00Z`));
+  return (
+    <section className="flex flex-col gap-2 text-sm" data-testid="metrics-advice" aria-label="Советы Claude">
+      <h3 className="font-medium">
+        Советы Claude <span className="font-normal text-muted-foreground">по неделе {day(from)} – {day(to)}</span>
+      </h3>
+      <ul className="flex list-disc flex-col gap-1 pl-5">
+        {tips.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ProductCard({ p, limit, advice }: { p: ProductMetrics; limit: number | null; advice: MetricsResponse['advice'] }) {
+  const tips = advice?.products.find((a) => a.product === p.name)?.tips ?? [];
   const has = (s: MetricSource) => p.sources.includes(s);
   const rc = has('revenuecat');
   const ads = has('apple_ads');
@@ -352,6 +371,7 @@ function ProductCard({ p, limit }: { p: ProductMetrics; limit: number | null }) 
           )}
           <DailyChart p={p} />
         </div>
+        {advice && tips.length > 0 && <Advice tips={tips} from={advice.from} to={advice.to} />}
         <details className="group text-sm" data-testid="metrics-more">
           <summary className="cursor-pointer text-muted-foreground">Подробнее</summary>
           <div className="mt-3 grid grid-cols-1 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
@@ -488,7 +508,7 @@ export function Business() {
       )}
       {shown && configured && shown.products.length === 0 && <EmptyRow>Цифр пока нет: первый сбор идёт в ближайшие минуты.</EmptyRow>}
       <div className={cn('flex flex-col gap-4', !data && shown && 'opacity-60')}>
-        {shown?.products.map((p) => <ProductCard key={p.projectId ?? p.name} p={p} limit={shown.trialCostLimit} />)}
+        {shown?.products.map((p) => <ProductCard key={p.projectId ?? p.name} p={p} limit={shown.trialCostLimit} advice={shown.advice ?? null} />)}
       </div>
       {shown && <Sources sources={shown.sources} />}
     </Page>

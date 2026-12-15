@@ -1,4 +1,6 @@
 import { tickIfDue, type TickDeps } from '@/lib/api/tick';
+import type { AskAdvice } from '@/lib/api/advice';
+import { askAdvice } from '@/lib/advice/claude';
 import { githubApp } from '@/lib/github/app';
 import { metricClients } from '@/lib/metrics/collect';
 import { releasesFromEnv } from '@/lib/metrics/releases';
@@ -52,6 +54,9 @@ export function tickDeps(now: Date = new Date()): Omit<TickDeps, 'token'> {
     },
   };
 }
+
+/** Claude's tips for the Vercel cron, when ANTHROPIC_API_KEY is set. */
+export const adviceFromEnv = (): AskAdvice | undefined => (process.env.ANTHROPIC_API_KEY ? (prompt) => askAdvice(prompt) : undefined);
 
 /** Offers the service a tick after the current response has gone out. */
 export const heartbeat = (): Promise<boolean> => tickIfDue(tickDeps());

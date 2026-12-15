@@ -343,6 +343,20 @@ describe('recompute', () => {
     expect(notifier.sent[1]?.html).toContain('выручка $12');
   });
 
+  it('the business of the week carries this week\'s Claude tips, not older ones', async () => {
+    const friday = new Date('2026-11-27T13:30:00Z');
+    const tips = [{ product: 'Tenra', tips: ['Ответить на отзывы'] }];
+    await store.patchSettings({
+      lastDigestAt: friday,
+      revenuecatProjects: { p1: { name: 'Tenra', projectId: null } },
+      promoAdvice: { at: friday, from: '2026-11-20', to: '2026-11-26', products: tips },
+    });
+    await store.upsertMetricDays([{ app: 'rc:p1', source: 'revenuecat', metric: 'revenue_net', day: '2026-11-25', value: 12, unit: 'USD' }]);
+    await go(friday);
+    expect(notifier.sent[1]?.html).toContain('Советы Claude: Tenra');
+    expect(notifier.sent[1]?.html).toContain('Ответить на отзывы');
+  });
+
   it('on Friday evening sends the week once, and tries again next run if Telegram refuses it', async () => {
     const friday = new Date('2026-11-27T13:30:00Z'); // 18:30 in Almaty
     await store.patchSettings({ lastDigestAt: friday });

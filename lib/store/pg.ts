@@ -16,6 +16,7 @@ import type { AppBuild, AppRecord, AppVersion } from '@/lib/domain/releases';
 import type { DocKind, ProjectDoc } from '@/lib/domain/docs';
 import type { RepoStandard } from '@/lib/domain/standard';
 import type { MetricDay, MetricName, MetricRead, MetricSource } from '@/lib/domain/metrics';
+import type { PromoAdvice } from '@/lib/domain/advice';
 import { RATINGS_SOURCE, ratingDays, type Rating } from '@/lib/domain/ratings';
 
 /** The one thing the store needs from a Postgres driver. */
@@ -139,6 +140,7 @@ function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
   if ('metricsTrialCostLimit' in p) c.metrics_trial_cost_limit = p.metricsTrialCostLimit;
   if ('metricsInDigest' in p) c.metrics_in_digest = p.metricsInDigest;
   if ('revenuecatProjects' in p) c.revenuecat_projects = JSON.stringify(p.revenuecatProjects ?? {});
+  if ('promoAdvice' in p) c.promo_advice = p.promoAdvice ? JSON.stringify(p.promoAdvice) : null;
   if ('telegramLinkCode' in p) {
     c.telegram_link_code = p.telegramLinkCode?.code ?? null;
     c.telegram_link_expires_at = p.telegramLinkCode?.expiresAt ?? null;
@@ -149,6 +151,18 @@ function settingsColumns(p: Partial<Settings>): Record<string, unknown> {
 const IDS = 'select jsonb_array_elements_text($1::text::jsonb)';
 
 /** The stored map of RevenueCat projects; anything unreadable is no projects, not a failure. */
+/** The stored tips, or null when absent or not in the shape written by settingsColumns. */
+function parseAdvice(v: unknown): Settings['promoAdvice'] {
+  if (typeof v !== 'string' || v === '') return null;
+  try {
+    const a = JSON.parse(v) as { at?: unknown; from?: unknown; to?: unknown; products?: unknown };
+    if (typeof a.at !== 'string' || typeof a.from !== 'string' || typeof a.to !== 'string' || !Array.isArray(a.products)) return null;
+    return { at: new Date(a.at), from: a.from, to: a.to, products: a.products as PromoAdvice['products'] };
+  } catch {
+    return null;
+  }
+}
+
 function parseRcProjects(v: unknown): Settings['revenuecatProjects'] {
   try {
     const parsed: unknown = typeof v === 'string' ? JSON.parse(v) : v;
@@ -200,6 +214,7 @@ export class PgStore implements Store {
       metricsTrialCostLimit: r.metrics_trial_cost_limit === undefined ? DEFAULT_SETTINGS.metricsTrialCostLimit : num(r.metrics_trial_cost_limit),
       metricsInDigest: r.metrics_in_digest === undefined ? DEFAULT_SETTINGS.metricsInDigest : Boolean(r.metrics_in_digest),
       revenuecatProjects: parseRcProjects(r.revenuecat_projects),
+      promoAdvice: parseAdvice(r.promo_advice),
     };
   }
 

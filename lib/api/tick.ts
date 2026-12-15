@@ -6,6 +6,7 @@ import { collectReleases, type ReleasesClient } from '@/lib/metrics/releases';
 import { collectRatings, type LookupRatings } from '@/lib/metrics/ratings';
 import { collectReviews, type FetchReviews } from '@/lib/metrics/reviews';
 import type { RecomputeResult } from '@/lib/recompute';
+import { collectAdvice, type AskAdvice } from './advice';
 import type { Store } from '@/lib/store/store';
 
 export interface TickDeps {
@@ -29,6 +30,11 @@ export interface TickDeps {
   releases?: ReleasesClient;
   /** App ratings per country from Apple's public lookup (no key); absent, ratings are not read. */
   ratings?: LookupRatings;
+  /**
+   * Claude's weekly tips, when ANTHROPIC_API_KEY is set. Only the Vercel cron passes it: the call
+   * takes a minute or two, which only that route has room for.
+   */
+  advise?: AskAdvice;
 }
 
 const MINUTE = 60_000;
@@ -100,6 +106,7 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
     reviews?: string;
     releases?: string;
     ratings?: string;
+    advice?: string;
   } = {
     resync: 'skipped',
     recompute: 'not run',
@@ -146,6 +153,15 @@ async function runTick(deps: Omit<TickDeps, 'token'>): Promise<Response> {
         /* the resync result above already tells the story */
       }
       await store.pruneEvents(new Date(now.getTime() - EVENTS_KEPT_DAYS * 1440 * MINUTE)).catch(() => {});
+    }
+  }
+
+  // Friday's tips before the recompute, so the Friday message can carry them.
+  if (deps.advise) {
+    try {
+      out.advice = await collectAdvice(store, now, deps.advise);
+    } catch (err) {
+      out.advice = message(err).slice(0, 300);
     }
   }
 

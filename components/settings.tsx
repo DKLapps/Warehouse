@@ -30,6 +30,7 @@ const SOURCES: Record<string, string> = {
   appstore_reviews: 'Отзывы App Store',
   appstore_releases: 'Выпуски App Store и TestFlight',
   appstore_ratings: 'Оценки App Store',
+  claude_advice: 'Советы Claude',
 };
 
 const BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT ?? '';

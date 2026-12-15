@@ -346,6 +346,11 @@ drop table if exists runs;
 drop table if exists sessions
 `;
 
+// Claude's weekly promotion tips, as JSON (lib/domain/advice.ts PromoAdvice).
+const PROMO_ADVICE = `
+alter table settings add column promo_advice text
+`;
+
 export const MIGRATIONS: Migration[] = [
   { name: '0001_schema', sql: SCHEMA },
   { name: '0002_seed_projects', sql: SEED_PROJECTS },
@@ -359,6 +364,7 @@ export const MIGRATIONS: Migration[] = [
   { name: '0010_reviews', sql: REVIEWS },
   { name: '0011_releases', sql: RELEASES },
   { name: '0012_drop_dispatch', sql: DROP_DISPATCH },
+  { name: '0013_promo_advice', sql: PROMO_ADVICE },
 ];
 
 const TAG = '$wh_migration$';

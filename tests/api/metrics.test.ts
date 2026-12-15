@@ -65,6 +65,15 @@ describe('GET /api/metrics', () => {
     ]);
   });
 
+  it('Claude\'s tips go out once they have products, not while a try is in progress', async () => {
+    const at = new Date('2026-11-20T03:00:00Z');
+    await store.patchSettings({ promoAdvice: { at, from: '2026-11-13', to: '2026-11-19', products: [] } });
+    expect((await (await handleMetrics(get(), deps())).json()).advice).toBeNull();
+    const products = [{ product: 'Tenra', tips: ['Ответить на отзывы'] }];
+    await store.patchSettings({ promoAdvice: { at, from: '2026-11-13', to: '2026-11-19', products } });
+    expect((await (await handleMetrics(get(), deps())).json()).advice).toMatchObject({ from: '2026-11-13', products });
+  });
+
   it('spend in two currencies is not added up into one number', async () => {
     await store.upsertMetricDays([row('1', 'ad_spend', 'apple_ads', 5), { ...row('2', 'ad_spend', 'apple_ads', 1000), unit: 'KZT' }]);
     const body = (await (await handleMetrics(get(), deps())).json()) as { total: { adSpend: { amount: number; currency: string }[] } };
