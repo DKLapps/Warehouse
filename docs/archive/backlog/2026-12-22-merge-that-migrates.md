@@ -1,11 +1,12 @@
 ---
-status: blocked
+status: done
 type: chore
 priority: 1
 size: s
 created: 2026-12-22
 updated: 2026-12-22
-needs-owner: "решить, нужно ли «да» на мерж, который сам меняет рабочую базу"
+branch: claude/project-thread-ndfq11
+pr: 61
 ---
 # Мерж, который меняет рабочую базу
 
