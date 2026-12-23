@@ -1,5 +1,7 @@
 # Стандарт ведения проекта Warehouse: проверка дерева docs/ и блок правил в CLAUDE.md.
-# Копия standard/workflow.yml из https://github.com/DKLapps/Warehouse; править там.
+# Копия standard/workflow.yml из https://github.com/DKLapps/Warehouse; править там. Шаги — в общем
+# workflow Warehouse (.github/workflows/project-standard.yml): он берётся из main при каждом прогоне,
+# поэтому обновлять эту копию из-за них не нужно.
 name: Standard
 
 on:
@@ -18,47 +20,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Docs follow the standard
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
-        with:
-          repository: DKLapps/Warehouse
-          ref: main
-          path: .warehouse
-          sparse-checkout: standard
-          persist-credentials: false
-      - run: python3 -I .warehouse/standard/lint.py --root .
-
-  sync:
-    name: Rules block in CLAUDE.md
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  # В PR проверка называется «Warehouse / Docs follow the standard».
+  standard:
+    name: Warehouse
+    # Общий workflow не может взять прав больше, чем дано здесь. Запись нужна его заданию, которое раз
+    # в сутки коммитит блок правил в main; проверка документов работает с правом только на чтение.
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
-        with:
-          repository: DKLapps/Warehouse
-          ref: main
-          path: .warehouse
-          sparse-checkout: standard
-          persist-credentials: false
-      - run: python3 -I .warehouse/standard/sync_block.py CLAUDE.md
-      - name: Commit the block if it changed
-        run: |
-          if git diff --quiet -- CLAUDE.md; then
-            echo "The block is current." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add CLAUDE.md
-          git commit -m "Update the Warehouse standard block"
-          git push origin HEAD:main
+    uses: DKLapps/Warehouse/.github/workflows/project-standard.yml@main

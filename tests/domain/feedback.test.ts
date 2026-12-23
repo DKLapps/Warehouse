@@ -66,7 +66,8 @@ describe('reviewPrompt', () => {
     expect(text).toContain('docs/backlog/');
     expect(text).toContain('> После обновления вылетает при входе.');
     expect(text).toContain('1★');
-    expect(text).toContain('Статус:');
+    expect(text).toContain('шаги списком в конце сообщения');
+    expect(text).not.toContain('Статус:');
     void NOW;
   });
 });

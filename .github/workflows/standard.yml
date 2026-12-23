@@ -1,5 +1,6 @@
 # Стандарт ведения проекта Warehouse: проверка дерева docs/ и блок правил в CLAUDE.md.
-# В самом Warehouse standard/ берётся из своего checkout; проектам — standard/workflow.yml.
+# То же, что standard/workflow.yml у проектов, но общий workflow берётся из этой же ветки, а не из
+# main: так PR проверяется своей версией workflow и правил.
 name: Standard
 
 on:
@@ -18,33 +19,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Docs follow the standard
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-      - run: python3 -I standard/lint.py --root .
-
-  sync:
-    name: Rules block in CLAUDE.md
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  # В PR проверка называется «Warehouse / Docs follow the standard».
+  standard:
+    name: Warehouse
+    # Общий workflow не может взять прав больше, чем дано здесь. Запись нужна его заданию, которое раз
+    # в сутки коммитит блок правил в main; проверка документов работает с правом только на чтение.
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@v5
-      - run: python3 -I standard/sync_block.py CLAUDE.md
-      - name: Commit the block if it changed
-        run: |
-          if git diff --quiet -- CLAUDE.md; then
-            echo "The block is current." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add CLAUDE.md
-          git commit -m "Update the Warehouse standard block"
-          git push origin HEAD:main
+    uses: ./.github/workflows/project-standard.yml

@@ -150,7 +150,8 @@ describe('standardPrompt', () => {
     expect(text).toContain('Блок правил в CLAUDE.md');
     expect(text).toContain('2026-12-01-plans (DOC-2)');
     expect(text).toContain('lint.py');
-    expect(text).toContain('Статус:');
+    expect(text).toContain('шаги списком в конце сообщения');
+    expect(text).not.toContain('Статус:');
   });
 });
 
