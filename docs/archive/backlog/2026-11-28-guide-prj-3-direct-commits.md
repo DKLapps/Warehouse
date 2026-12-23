@@ -5,6 +5,7 @@ priority: 3
 size: s
 created: 2026-11-28
 updated: 2026-12-23
+pr: 63
 ---
 # Правило PRJ-3: сессии Tenra и Platina коммитят прямо в main — предлагаю решить, можно ли
 
