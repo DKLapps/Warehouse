@@ -1,4 +1,4 @@
-# Развёртывание диспетчерской
+# Развёртывание Warehouse
 
 Что нужно сделать один раз, чтобы сервис заработал. У каждого шага указано, кто его делает:
 **владелец** — действия в кабинетах, которые нельзя сделать из сессии; **Claude** — остальное.
@@ -10,9 +10,10 @@
 приложение GitHub (и данные, и вход), бот Telegram. Supabase не используется: на бесплатном плане
 у владельца заняты оба проекта.
 
-## 1. Код в `main` (владелец мержит)
+## 1. Код в `main` (Claude)
 
-Vercel разворачивает ветку `main`. PR из рабочей ветки открывает Claude по просьбе владельца.
+Vercel разворачивает ветку `main`. PR из рабочей ветки открывает и мержит сессия Claude, когда
+CI зелёный (SES-4).
 
 ## 2. База (владелец)
 
@@ -41,9 +42,11 @@ Vercel разворачивает ветку `main`. PR из рабочей ве
 | `OWNER_GITHUB_ID` | `11180079` (числовой id аккаунта `dkicekeeper`) | Claude |
 | `NEXT_PUBLIC_TELEGRAM_BOT` | имя бота без `@` (шаг 5) | Claude |
 | `DATABASE_URL` | шаг 2 | владелец |
-| `SESSION_SECRET`, `CRON_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `GITHUB_WEBHOOK_SECRET` | четыре случайные строки: `openssl rand -hex 32` | владелец |
+| `SESSION_SECRET`, `CRON_TOKEN`, `CRON_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, `GITHUB_WEBHOOK_SECRET` | пять случайных строк: `openssl rand -hex 32`. `CRON_TOKEN` нужен и расписанию GitHub (шаг 7), `CRON_SECRET` Vercel сам присылает со своим cron | владелец |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | шаг 4 | владелец |
 | `TELEGRAM_BOT_TOKEN` | шаг 5 | владелец |
+
+Ключи источников метрик и советов Claude необязательны: разделы «Метрики» и «Советы Claude» ниже.
 
 `GITHUB_APP_PRIVATE_KEY` — содержимое файла `.pem` целиком. После вставки — Redeploy.
 
@@ -74,7 +77,7 @@ GitHub Apps → New GitHub App:
 
 После создания: записать **App ID** и **Client ID**, сгенерировать **Client secret** и
 **Private key** (скачается `.pem`). Install App → репозитории Warehouse, Tenra, tenra-assets,
-Dalada, Platina, DesignKit, AutoParts4x4.
+Dalada, Platina, DesignKit, Baja.kz.
 
 ## 5. Telegram (владелец)
 
