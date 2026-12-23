@@ -1,0 +1,72 @@
+# Общий workflow стандарта: проверка дерева docs/ и блок правил в CLAUDE.md. Его вызывает короткий
+# standard.yml каждого проекта (копия standard/workflow.yml), поэтому правка здесь доходит до всех
+# проектов сразу после мержа. Warehouse вызывает его из своей ветки: поломка видна в его же PR.
+#
+# Контекст github.* здесь — вызвавшего проекта: checkout без repository берёт его код, коммит и
+# git push идут в него, с его токеном и правами, которые дал его standard.yml.
+#
+# Репозиторий и логи публичные: ничего секретного workflow не получает и не печатает.
+name: Project standard
+
+on:
+  workflow_call:
+
+# Вызвавший даёт contents: write, потому что больше его прав здесь взять нельзя. Нужна запись только
+# заданию sync, поэтому по умолчанию — чтение.
+permissions:
+  contents: read
+
+env:
+  # Проект берёт standard/ из main Warehouse, сам Warehouse — из проверяемого коммита, иначе PR с
+  # правкой правил проверялся бы старыми правилами.
+  STANDARD: ${{ github.repository == 'DKLapps/Warehouse' && 'standard' || '.warehouse/standard' }}
+
+# concurrency стоит в standard.yml вызвавшего: та же группа ещё и здесь отменяла бы его прогон.
+jobs:
+  lint:
+    name: Docs follow the standard
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        if: github.repository != 'DKLapps/Warehouse'
+        with:
+          repository: DKLapps/Warehouse
+          ref: main
+          path: .warehouse
+          sparse-checkout: standard
+          persist-credentials: false
+      - run: python3 -I "$STANDARD/lint.py" --root .
+
+  # Блок пишется в main без PR (PRJ-3: боты своих workflow), раз в сутки или по кнопке Run workflow.
+  sync:
+    name: Rules block in CLAUDE.md
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        if: github.repository != 'DKLapps/Warehouse'
+        with:
+          repository: DKLapps/Warehouse
+          ref: main
+          path: .warehouse
+          sparse-checkout: standard
+          persist-credentials: false
+      - run: python3 -I "$STANDARD/sync_block.py" CLAUDE.md
+      - name: Commit the block if it changed
+        run: |
+          if git diff --quiet -- CLAUDE.md; then
+            echo "The block is current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CLAUDE.md
+          git commit -m "Update the Warehouse standard block"
+          git push origin HEAD:main

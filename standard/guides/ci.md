@@ -49,10 +49,12 @@
 ### CI-4. Проверка стандарта в каждом репозитории
 
 Правило: в репозитории проекта есть `.github/workflows/standard.yml` — копия
-`standard/workflow.yml` Warehouse без правок. У Warehouse свой вариант: он проверяет собственную
-ветку, а не `main`.
+`standard/workflow.yml` Warehouse без правок. Это короткий вызов общего workflow
+`.github/workflows/project-standard.yml` из `main` Warehouse. Сам Warehouse вызывает его из
+проверяемой ветки, а не из `main`.
 
 Почему: он проверяет `docs/` на каждом PR и раз в сутки обновляет блок стандарта в `CLAUDE.md`.
+Шаги лежат в одном месте, поэтому копии в проектах не отстают.
 
 Проверка: аудит
 
