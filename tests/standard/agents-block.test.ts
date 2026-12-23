@@ -44,7 +44,7 @@ describe('standard/build_agents.py', () => {
   it('stays within 200 lines and keeps the formats, with no status line (SES-1 is retired)', () => {
     expect(block.split('\n').length).toBeLessThanOrEqual(200);
     expect(block).toContain('status: ready        # idea | ready | in-progress | blocked | done | dropped');
-    expect(block).not.toContain('Статус: <состояние>');
+    expect(block).not.toMatch(/Статус:|строк[аеу] состояния/);
     expect(block).toContain('(SES-3)');
     expect(block).toContain('https://github.com/DKLapps/Warehouse/tree/main/standard/guides');
   });
