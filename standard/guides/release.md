@@ -113,6 +113,54 @@ DesignKit выпускается иначе: номер версии стави�
 
 Агенту: да
 
+## Ловушки App Store Connect
+
+На это уже натыкались Tenra, Dalada, Platina и DesignKit. В скобках — где это обойдено или описано.
+
+**Сборка и подпись**
+
+- Каждый архив в облаке заводит сертификат разработки, и на лимите аккаунта сборки встают. Перед
+  сборкой отзывают старые «Created via API»; моложе двух часов не трогают: он может быть у идущей
+  сборки соседнего проекта (DesignKit `.github/scripts/asc.py`, `prepare`).
+- Ключ API не создаёт само приложение (DesignKit `docs/testflight.md`, шаг 1) и App Group (Tenra
+  `docs/asc.md`, «App Group для виджетов»), а идентификатор расширения Xcode по ключу не
+  регистрирует: его заводят запросом к API (Dalada `.github/workflows/testflight.yml`).
+- После выхода версии новые сборки с её номером отклоняются (`90186`, `90062`): сначала REL-2
+  (Dalada `docs/release.md`, «Выпуск обновлений»).
+- Номер сборки может повториться у разных версий: ищут по паре «версия и сборка» и ждут `VALID`
+  (Tenra `appstore/asc.py`, `wait_build`; Platina `scripts/asc_metadata.py`, `submit_part`).
+
+**Страница и версия**
+
+- У первой версии поля «Что нового» нет, у обновления оно обязательно (Platina
+  `scripts/asc_metadata.py`, `whats_new_for`).
+- Заметки для ревью не сохраняются, пока не заполнен контакт (`409 ENTITY_ERROR.ATTRIBUTE.REQUIRED`;
+  Dalada `appstore/release.py` берёт его из бета-проверки, Tenra `appstore/asc.py` — из прошлой версии).
+- Анкеты App Privacy в API нет, её заполняет владелец (Platina `docs/app-store.md`, §2).
+- Расписание цен бывает пустым: оно есть, а цены в нём нет (Dalada `appstore/release.py`,
+  `update_price`).
+- Цену подписки сегодняшним днём не поставить, а поздно вечером по UTC — и завтрашним (Tenra
+  `appstore/asc.py`, `push_tier`).
+- У нового языка Apple сама заводит пустую локаль версии: её дополняют, `POST` даёт 409 (Tenra
+  `appstore/asc.py`, `push_metadata`).
+
+**Проверка Apple**
+
+- На проверке бывает одна заявка: версию, событие и страницы кладут в уже открытую, а не заводят
+  вторую (Tenra `appstore/asc.py`, `submit_for_review`; Dalada `appstore/featuring.py`, `submit_event`).
+- Событие без `deepLink` на проверку не берут (Tenra `appstore/asc.py`, `app_events_config`), а
+  `purchaseRequirement` при создании даёт 500: его ставят вторым запросом (Dalada
+  `appstore/featuring.py`, `run_event`).
+- Вышедшая версия берёт только уже одобренную картинку шапки и поиска: сначала картинка на проверку,
+  потом на версию (Tenra `appstore/asc.py`, `push_creatives`).
+
+**Запросы к API**
+
+- 500 и обрывы случаются сами по себе: повторяют `GET`, `PATCH` и `DELETE`, но не `POST`, иначе
+  появится второй объект (Tenra `appstore/asc.py`, `request`).
+- 409 значит и «уже есть», и отказ; настоящая причина лежит в `meta.associatedErrors` (Tenra
+  `appstore/asc.py`, `request`; Dalada `appstore/testflight_info.py`, `associated`).
+
 ## Коротко для агента
 
 **Выпуск** (приложения). Версия поднята (REL-2). Заметки к выпуску на всех языках проекта
