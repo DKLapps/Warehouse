@@ -14,15 +14,17 @@
 ### PRJ-1. Проект — это репозиторий с паспортом
 
 Правило: каждый проект — отдельный репозиторий `DKLapps/<Имя>` с паспортом `docs/project.md`:
-что это, для кого, стадия, чем проект занят сейчас.
+что это, для кого, стадия, чем проект занят сейчас. Страницы GitHub Pages живут на `dklapps.github.io`;
+старый адрес `dkicekeeper` в ссылках на них и на репозитории не используют.
 
-Почему: решение владельца [«Стандарт: полная унификация»](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-26-standard-full-unification.md).
+Почему: решение владельца [«Стандарт: полная унификация»](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-11-26-standard-full-unification.md);
+адреса — решение владельца [«Правила живут только в CLAUDE.md»](https://github.com/DKLapps/Warehouse/blob/main/docs/decisions/2026-12-30-rules-only-in-claude-md.md).
 
-Проверка: lint.py `passport`
+Проверка: lint.py `passport` | аудит
 
 Где: все
 
-Агенту: нет
+Агенту: да
 
 ### PRJ-2. Проект подключён к Warehouse
 
@@ -88,6 +90,8 @@ PR»); код приложений пишется на Linux и компилир
 
 ## Коротко для агента
 
+- Репозитории проектов живут в организации `DKLapps`, страницы GitHub Pages — на `dklapps.github.io`.
+  Старый адрес `dkicekeeper` в ссылках на них не используй (PRJ-1).
 - Работай в ветке `claude/…`; в `main` — только через PR с зелёным CI. Прямо в `main` пишут
   только владелец и боты своих workflow; документы и срочные починки — тоже через PR (PRJ-3).
 - Сообщения коммитов и заголовки PR — на английском (PRJ-5).
