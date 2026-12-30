@@ -128,9 +128,10 @@ DesignKit выпускается иначе: номер версии стави�
   `docs/asc.md`, «App Group для виджетов»), а идентификатор расширения Xcode по ключу не
   регистрирует: его заводят запросом к API (Dalada `.github/workflows/testflight.yml`).
 - После выхода версии новые сборки с её номером отклоняются (`90186`, `90062`): сначала REL-2
-  (Dalada `docs/release.md`, «Выпуск обновлений»).
-- Номер сборки может повториться у разных версий: ищут по паре «версия и сборка» и ждут `VALID`
-  (Tenra `appstore/asc.py`, `wait_build`; Platina `scripts/asc_metadata.py`, `submit_part`).
+  (Dalada `docs/archive/release-history.md`).
+- Номер сборки может повториться у разных версий: ищут по паре «версия и сборка» и берут
+  только `VALID` (Tenra `appstore/asc.py`, `wait_build`, ждёт его; Platina `scripts/asc_metadata.py`,
+  `build_part`, без него останавливается).
 
 **Страница и версия**
 
@@ -148,6 +149,9 @@ DesignKit выпускается иначе: номер версии стави�
 
 **Проверка Apple**
 
+- Первые подписки приложения уходят на проверку только вместе с версией и только на сайте App Store
+  Connect: в черновике должны быть версия, группа и каждая подписка. Через API версия уйдёт без них
+  (Platina `docs/release.md`, шаг 8; `scripts/asc_metadata.py`, `submit_part`).
 - На проверке бывает одна заявка: версию, событие и страницы кладут в уже открытую, а не заводят
   вторую (Tenra `appstore/asc.py`, `submit_for_review`; Dalada `appstore/featuring.py`, `submit_event`).
 - Событие без `deepLink` на проверку не берут (Tenra `appstore/asc.py`, `app_events_config`), а

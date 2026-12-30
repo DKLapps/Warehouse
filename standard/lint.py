@@ -4,7 +4,7 @@
     python3 -I standard/lint.py [--root DIR] [--json]
 
 Читает дерево docs/ (паспорт, задачи, планы, решения), проверяет его по правилам стандарта
-(docs/plans/2026-11-26-project-standard-design.md в Warehouse) и печатает по строке на нарушение:
+(docs/archive/plans/2026-11-26-project-standard-design.md в Warehouse) и печатает по строке на нарушение:
 
     <путь от корня>: [<код>] <что не так>. <как исправить>
 

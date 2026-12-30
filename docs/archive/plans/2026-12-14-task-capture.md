@@ -1,10 +1,10 @@
 ---
-status: approved
+status: done
 approved: 2026-12-14
 kind: plan
 created: 2026-12-14
-updated: 2026-12-14
-tasks: [2026-12-11-task-capture, 2026-12-14-idea-to-project]
+updated: 2026-12-30
+tasks: [2026-12-11-task-capture]
 ---
 # Запись задач и идей с сайта и из Telegram
 
