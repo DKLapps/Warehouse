@@ -5,7 +5,7 @@ priority: 2
 size: l
 created: 2026-12-11
 updated: 2026-12-15
-plan: plans/2026-12-14-task-capture.md
+plan: archive/plans/2026-12-14-task-capture.md
 pr: 49
 ---
 # Записать задачу или идею с сайта и из Telegram
@@ -18,5 +18,5 @@ Claude или руками в GitHub.
   `idea` в репозитории выбранного проекта (без проекта — в Warehouse);
 - бот отвечает ссылкой на файл, запись видна в «Задачах и планах» после тика.
 
-Заметки: план — [plans/2026-12-14-task-capture.md](../plans/2026-12-14-task-capture.md).
+Заметки: план — [2026-12-14-task-capture](../plans/2026-12-14-task-capture.md).
 «Сделать проектом» вынесено в 2026-12-14-idea-to-project. Заменяет 2026-11-26-ideas.
